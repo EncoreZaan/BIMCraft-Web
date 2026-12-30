@@ -237,3 +237,35 @@ navigateur** : interface complète en français sur la maison d'exemple
   à 81 Go libres comme avant la mission.
 - **Non prouvé encore** : Safari iPad réel (WebGPU, Pencil, tactile),
   interaction d'édition, gros modèles. Le test iPad de Téo est la suite.
+
+## Mise à jour 30 décembre 2026 (nuit) : optimisation taille + PWA
+
+Autorisée par Téo (« Lance l'optimisation taille », puis autorisation
+explicite de traiter le dépôt après un contrôle de risque). Travail sur
+branche `opt-size`, fusionnée dans `main` après preuve, redéploiement Pages
+au même lien.
+
+- **Recette** : `bimcraft-core` + `bimcraft-ui-egui` en opt-level `s`
+  (au lieu de 0), `strip=true`, `debug=0`, passe `wasm-opt -Os
+  --all-features` (binaryen installé dans le workflow), toujours `JOBS=1`
+  sur GitHub Actions. `panic=abort` écarté : 32 usages de `catch_unwind`
+  dans le dépôt. Profil desktop intact (réglages dans `build.sh` web
+  uniquement, surcharge `BIMCRAFT_OPT`).
+- **Tailles mesurées** : wasm 417 585 778 → **82 474 776 octets brut**,
+  gzip -9 ~55 Mo → **29 399 128 octets**. Artefact dist ~29,7 Mo.
+- **Durée de build Actions** : ~33 min (run 52828344906, branche
+  `opt-size`), contre ~9 min pour le build non optimisé. Le workflow ne
+  déploie plus Pages que depuis `main`/tags : les essais sur branche
+  produisent l'artefact sans toucher le lien public.
+- **Vérification** : dist de la branche servi localement, Chromium headless
+  WebGL2/SwiftShader, interface française + maison d'exemple affichées,
+  console sans panic (`capture-optimisee-gl.png`).
+- **PWA / cache iPad** : service worker versionné par SHA de build
+  (`sw.js` tamponné par `build.sh`), cache de l'app complète après premier
+  chargement, navigation network-first avec repli cache, anciennes versions
+  purgées à l'activation, rechargement unique sur `controllerchange`.
+  Manifest + icônes 192/512 pour l'écran d'accueil. Scénario de mise à jour
+  non testé en navigateur réel (pas d'outil CDP dispo) : logique standard,
+  à confirmer sur l'iPad de Téo.
+- **Reste** : test Safari iPad réel (chargement, tactile, Pencil),
+  allègement embarqué (langues, modules lourds) si 29 Mo reste trop.
