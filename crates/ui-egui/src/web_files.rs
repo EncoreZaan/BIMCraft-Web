@@ -36,6 +36,19 @@ pub(crate) fn take(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// Whether bytes are kept under `path`'s name (a picked file, not a disk path).
+thread_local! {
+    /// Files dropped on the tab, read and waiting for the app to open them.
+    static QUEUED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn queue_open(path: PathBuf) {
+    QUEUED.with(|q| q.borrow_mut().push(path));
+}
+
+pub(crate) fn take_queued() -> Vec<PathBuf> {
+    QUEUED.with(|q| std::mem::take(&mut *q.borrow_mut()))
+}
+
 pub(crate) fn held(path: &Path) -> bool {
     PICKED.with(|p| p.borrow().contains_key(path))
 }
@@ -59,7 +72,7 @@ pub(crate) fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
     let parts = js_sys::Array::new();
     parts.push(&js_sys::Uint8Array::from(bytes));
     let mut options = web_sys::BlobPropertyBag::new();
-    options.type_(mime(name));
+    options.set_type(mime(name));
     let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
         .map_err(|e| format!("the browser refused the download: {e:?}"))?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|e| format!("the browser refused the download: {e:?}"))?;

@@ -7542,11 +7542,22 @@ impl BimApp {
         // A file dropped on the window opens as one the system asked for.
         #[cfg(not(target_arch = "wasm32"))]
         let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        // In a browser a dropped file is its bytes under its name, kept for `open_path`.
+        // In a browser a dropped file is read asynchronously: its bytes are kept under
+        // its name and queued, and `logic_on` opens it once they are in.
         #[cfg(target_arch = "wasm32")]
-        let mut dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw.dropped_files.iter().filter_map(|f| f.bytes.as_ref().map(|bytes| web_files::stash(&f.name, bytes.to_vec()))).collect()
-        });
+        let mut dropped: Vec<PathBuf> = Vec::new();
+        #[cfg(target_arch = "wasm32")]
+        for file in ctx.input(|i| i.raw.dropped_files.clone()) {
+            let name = file.path().file_name().map_or_else(|| file.path().to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+            let ctx = ctx.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                match file.bytes_async().await {
+                    Ok(bytes) => web_files::queue_open(web_files::stash(&name, bytes)),
+                    Err(e) => log::warn!("a dropped file could not be read: {e}"),
+                }
+                ctx.request_repaint();
+            });
+        }
         // Over the Assistant palette, a file is for the message.
         self.drop_on_assistant(ctx, &mut dropped);
         // A picture goes in the view it is dropped on.
@@ -13038,6 +13049,10 @@ impl BimApp {
     /// window is minimised.
     pub fn logic_on(&mut self, ctx: &Context, host: &mut dyn Host) {
         self.pace_frame(ctx, host);
+        #[cfg(target_arch = "wasm32")]
+        for path in web_files::take_queued() {
+            self.open_path(&path);
+        }
         #[cfg(target_arch = "wasm32")]
         web_files::maybe_autosave(&self.session);
         if let Some(mut bench) = self.bench.take() {
