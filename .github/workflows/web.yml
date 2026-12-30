@@ -1,0 +1,78 @@
+name: BIMCraft-Web
+
+# Builds the browser version (WebAssembly) and deploys it to GitHub Pages.
+# Every push to main serves the latest version at the same link.
+# A version tag (v*) also publishes dist/ as a release asset.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust wasm target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: wasm-${{ hashFiles('Cargo.lock') }}
+          restore-keys: wasm-
+      - name: Install wasm-bindgen-cli 0.2.129
+        run: |
+          curl -sSfL -o /tmp/wb.tar.gz https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz
+          tar xzf /tmp/wb.tar.gz -C /tmp
+          mkdir -p ~/.cargo/bin
+          cp /tmp/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl/wasm-bindgen ~/.cargo/bin/
+          ~/.cargo/bin/wasm-bindgen --version
+      - name: Build dist/
+        env:
+          JOBS: "3"
+        run: sh apps/bimcraft-web/build.sh
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bimcraft-web-dist
+          path: dist
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Publish release asset on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar czf bimcraft-web-dist.tar.gz dist
+          gh release create "$GITHUB_REF_NAME" bimcraft-web-dist.tar.gz \
+            --title "BIMCraft-Web $GITHUB_REF_NAME" \
+            --notes "Browser build (WebAssembly) of BIMCraft-Web $GITHUB_REF_NAME. Unofficial version maintained by EncoreZaan, based on BIMCraft by IPedrax." \
+            || gh release upload "$GITHUB_REF_NAME" bimcraft-web-dist.tar.gz --clobber
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

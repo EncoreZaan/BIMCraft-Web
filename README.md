@@ -1,3 +1,61 @@
+# BIMCraft-Web
+
+**Version navigateur non officielle de [BIMCraft](https://github.com/IPedrax/BIMCraft),
+maintenue par [EncoreZaan](https://github.com/EncoreZaan).**
+
+BIMCraft est le logiciel de modélisation BIM en Rust pur d'**IPedrax** ; tout le
+mérite du moteur et de l'interface lui revient. Ce dépôt est ma propre version :
+le même code, compilé en WebAssembly pour tourner dans un navigateur — pensé
+pour l'iPad (Safari, tactile, Apple Pencil) — avec mes correctifs et mes
+versions. Ce n'est **pas** une version officielle d'IPedrax.
+
+- **Essayer dans le navigateur** : https://encorezaan.github.io/BIMCraft-Web/
+  (chaque nouvelle version poussée sur `main` est servie au même lien)
+- Paramètres utiles : `?lang=fr`, `?model=empty` (projet vide),
+  `?model=start` (page d'accueil), `?backend=gl` (force WebGL2 si WebGPU
+  pose problème sur Safari), `?backend=webgpu`.
+- **Upstream** : le remote `upstream` pointe sur `IPedrax/BIMCraft` pour
+  suivre leurs mises à jour et les fusionner ici.
+- **Licence** : MIT / Apache-2.0, comme l'original — `LICENSE-MIT` et
+  `LICENSE-APACHE` sont inchangés.
+
+## État actuel (30 décembre 2026)
+
+Le spike navigateur est complet côté code : moteur + interface egui entière
+compilent en `wasm32-unknown-unknown`, démarrage sans disque sur la maison
+d'exemple embarquée, mono-thread (aucun en-tête COOP/COEP requis). Le journal
+technique complet est dans [SPIKE.md](SPIKE.md).
+
+Ce qui ne marche pas encore dans le navigateur :
+
+- **Fichiers** : ni import, ni export, ni persistance. Le modèle vit dans
+  l'onglet ; fermer l'onglet = tout perdre. Ne travaillez pas sur l'unique
+  copie de quoi que ce soit.
+- **Desktop seulement** : PyAddins, CLI/MCP, mise à jour automatique,
+  Co-Work, plugins, assistant réseau, dialogues fichiers natifs.
+- **Gros modèles / IFC** face aux limites mémoire de Safari : non testés.
+- **Tactile / Pencil** : egui gère le tactile de base, l'UX Pencil
+  (pression, gestes) reste un chantier.
+
+## Compiler
+
+Il faut une machine avec **≥ 12 Go de RAM** : la génération de code de
+`bimcraft-core` (578 000 lignes) culmine à ~5,9 Go à elle seule.
+
+```sh
+rustup target add wasm32-unknown-unknown
+# wasm-bindgen-cli doit correspondre au Cargo.lock (0.2.129)
+sh apps/bimcraft-web/build.sh   # produit dist/ ; JOBS=3 pour paralléliser
+```
+
+Ou laissez GitHub Actions compiler : le workflow
+[`.github/workflows/web.yml`](.github/workflows/web.yml) construit `dist/`
+à chaque push sur `main`, le déploie sur GitHub Pages, et publie un asset de
+release sur les tags `v*`. Les workflows upstream d'IPedrax sont conservés,
+désactivés, dans `.github/workflows-upstream/`.
+
+---
+
 <p align="center">
   <img alt="BIMCraft" src="assets/app-icon/bimcraft.svg" width="128">
 </p>
