@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust wasm target
         run: rustup target add wasm32-unknown-unknown
+      - name: Install clang (ring compiles C for wasm32)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang
       - name: Cache cargo
         uses: actions/cache@v4
         with:
