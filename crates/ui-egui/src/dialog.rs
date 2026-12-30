@@ -14,7 +14,7 @@ use std::path::PathBuf;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use std::pin::Pin;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::{Duration};
+use std::time::Duration;
 use web_time::Instant;
 
 use egui::Context;
@@ -26,7 +26,12 @@ use crate::{BimApp, Status};
 
 /// How long a dialog may stay unanswered before the window lets it go and the next ask works again. Tests age a dialog's
 /// `started` instead of waiting for this, so the value is the same in a test as in the window.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const DIALOG_TIMEOUT: Duration = Duration::from_secs(60);
+/// In a browser the picker is the system's (Files / iCloud on an iPad) and choosing a
+/// file there, downloading it from iCloud included, may take a while: ten minutes.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const DIALOG_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// What is done with the paths a dialog gives.
 pub(crate) type Then = Box<dyn FnOnce(&mut BimApp, Vec<PathBuf>)>;
@@ -215,16 +220,40 @@ impl BimApp {
     }
 }
 
-/// Waits for `ask`'s answer on a thread of its own and sends it on `tx`. Its future is made here, on the window's
-/// thread: on macOS that is where the dialog is begun (its sheet opens at once and does not block), and only waiting for it
-/// is done on the thread.
-/// In a browser a picked file is bytes, not a path, and everything past this dialog opens paths:
-/// the ask is answered as cancelled until the core can open bytes. Said in the log, not hidden.
+/// In a browser a picked file is bytes, not a path: the picker is the system's own
+/// (Files / iCloud on an iPad), the file is read into memory and kept under its name
+/// (`web_files`), and the ask is answered with that name as a path, which whatever
+/// opens it takes the bytes from. A save ask is answered with the name asked for;
+/// writing is a download of that name (`web_files::download`). A folder cannot be
+/// picked in a browser: answered as cancelled, said in the log.
 #[cfg(all(not(test), target_arch = "wasm32"))]
-fn wait(_ctx: &Context, ask: Ask, tx: Sender<Option<Vec<PathBuf>>>) {
-    drop(ask);
-    log::warn!("file dialogs do not open files in a browser yet");
-    let _ = tx.send(None);
+fn wait(ctx: &Context, ask: Ask, tx: Sender<Option<Vec<PathBuf>>>) {
+    let ctx = ctx.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let paths = match ask {
+            Ask::File { dialog, save: true } => dialog.save_file().await.map(|f| vec![PathBuf::from(f.file_name())]),
+            Ask::File { dialog, save: false } => match dialog.pick_file().await {
+                Some(f) => Some(vec![crate::web_files::stash(&f.file_name(), f.read().await)]),
+                None => None,
+            },
+            Ask::Files(dialog) => match dialog.pick_files().await {
+                Some(files) => {
+                    let mut paths = Vec::new();
+                    for f in files {
+                        paths.push(crate::web_files::stash(&f.file_name(), f.read().await));
+                    }
+                    Some(paths)
+                }
+                None => None,
+            },
+            Ask::Folder(_) => {
+                log::warn!("a folder cannot be picked in a browser");
+                None
+            }
+        };
+        let _ = tx.send(paths);
+        ctx.request_repaint();
+    });
 }
 
 #[cfg(all(not(test), not(target_arch = "wasm32")))]

@@ -9854,8 +9854,20 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         Some(v) => return Err(bad(c, format!("`as_template` is true or false, not {v}"))),
         None => false,
     } || ext(&path) == crate::files::TEMPLATE;
-    let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
+    let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     let disk = keynote_links::stamp(&path);
+    open_bytes_inner(s, &path, bytes, template, disk)
+}
+
+/// `open` from bytes already in memory: what a browser tab has instead of a path (the file
+/// picker gives bytes, and there is no disk to read them from). Same reading as `open_file`:
+/// a project (`.bimc` and its older names, plain JSON or zipped), a template, or an IFC file
+/// imported as a new project. Links to other files are not re-read: there is nowhere to read
+/// them from, so a linked file stays as the project holds it.
+fn open_bytes_inner(s: &mut Session, path: &Path, bytes: Vec<u8>, template: bool, disk: Option<keynote_links::Stamp>) -> R {
+    let c = "open";
+    let path = path.to_path_buf();
+    let size = bytes.len() as u64;
     let ifc = ext(&path) == "ifc";
     // Held to the memory the machine has free, where the app measures it; else to a fixed size.
     let budget = match memory::Budget::start(size, if ifc { memory::IFC } else { memory::PROJECT }) {
@@ -9879,7 +9891,6 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     // IFC comes in as a new project: saving it asks where.
     if ifc {
         stage(ui_msg!("Reading the file"));
-        let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
         let stem = path.file_stem().map_or_else(|| "Project".into(), |s| s.to_string_lossy().into_owned());
         // What the file's GUIDs are seeded from is worked out on another core as the file is read.
         let (file, seed) = rayon::join(|| crate::step::parse_within(&bytes, &budget), || crate::import::seed(&bytes));
@@ -9904,7 +9915,6 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         return Ok(reply);
     }
     stage(ui_msg!("Reading the file"));
-    let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     // A project in its container takes what its JSON does: held to the memory there is for that, or to the fixed size.
     let inflated = crate::bimc::is_zip(&bytes).then(|| crate::bimc::inflated_size(&bytes)).flatten();
     let budget = match inflated {
@@ -9977,6 +9987,70 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         reply["left_out_count"] = json!(left_out.len());
     }
     Ok(reply)
+}
+
+impl Session {
+    /// Open a project, template or IFC file from bytes in memory, named `name` (a browser
+    /// picker's file name): the reply `open` gives. The session takes the name as its file
+    /// (a template and an IFC import take none, as on disk), and is clean afterwards.
+    pub fn open_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<Value, String> {
+        let path = Path::new(name);
+        let template = ext(path) == crate::files::TEMPLATE;
+        let reply = open_bytes_inner(self, path, bytes, template, None)?;
+        self.mark_saved();
+        Ok(reply)
+    }
+
+    /// The project written as the file `name` names, as bytes in memory: a project
+    /// (`.bimc`/`.bimt`/`.json`, zipped where `compress` says so and the name isn't `.json`),
+    /// or an export by extension (`.ifc`, `.glb`, `.pdf` of every sheet, `.svg`/`.png` of
+    /// the first level's plan), as `save` writes them to a path. A project file makes the
+    /// session clean and sets its file to `name`; a template and an export are copies.
+    pub fn save_bytes(&mut self, name: &str, compress: bool) -> Result<Vec<u8>, String> {
+        let c = "save";
+        let path = Path::new(name);
+        let format = ext(path);
+        let options = crate::export::Options::default();
+        if format == "ifc" {
+            return save_through_bytes(self, c, "ifc4", &[None], &options).map(|(_, bytes)| bytes);
+        }
+        if format == "glb" {
+            return crate::gltf::export(&self.seen()).map(|out| out.bytes).map_err(|e| bad(c, e));
+        }
+        if format == "pdf" {
+            let seen = self.seen();
+            let mut sheets: Vec<(&str, Id)> = seen
+                .elements
+                .iter()
+                .filter_map(|(id, e)| match e {
+                    Element::Sheet(sh) if sheet::draw(&seen, *id).is_some() => Some((sh.number.as_str(), *id)),
+                    _ => None,
+                })
+                .collect();
+            if sheets.is_empty() {
+                return Err(bad(c, "there are no sheets to print; make one with `sheet` and `place` views on it"));
+            }
+            sheets.sort_by(|a, b| a.0.cmp(b.0));
+            let ids: Vec<Option<Id>> = sheets.iter().map(|(_, id)| Some(*id)).collect();
+            return save_through_bytes(self, c, "pdf", &ids, &options).map(|(_, bytes)| bytes);
+        }
+        if matches!(format.as_str(), "svg" | "png") {
+            let level = level_param(c, &self.model, &json!({}), "view")?;
+            let drawing = render::plan(&self.seen(), level, 1600, 1000);
+            return match format.as_str() {
+                "svg" => Ok(render::svg(&drawing).into_bytes()),
+                _ => render::png(&drawing).map_err(|e| bad(c, e)),
+            };
+        }
+        let text = self.model.to_json().map_err(|e| bad(c, e))?;
+        let bytes = if compress && format != "json" { crate::bimc::pack(&text, 6).map_err(|e| bad(c, e))? } else { text.into_bytes() };
+        if format != crate::files::TEMPLATE && self.read_only.is_none() {
+            self.path = Some(path.to_path_buf());
+            self.mark_saved();
+            self.disk = None;
+        }
+        Ok(bytes)
+    }
 }
 
 fn select_by_id(s: &mut Session, p: &Value) -> R {
@@ -10636,6 +10710,20 @@ fn save_through(
     options: &crate::export::Options,
     path: &Path,
 ) -> Result<usize, String> {
+    let (pages, bytes) = save_through_bytes(s, c, format, ids, options)?;
+    std::fs::write(path, &bytes).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    Ok(pages)
+}
+
+/// [`save_through`] as bytes in memory, for a caller with no path to write to (a browser
+/// download): how many sources were written, and the one file's bytes.
+fn save_through_bytes(
+    s: &Session,
+    c: &str,
+    format: &str,
+    ids: &[Option<Id>],
+    options: &crate::export::Options,
+) -> Result<(usize, Vec<u8>), String> {
     let f = s.exports.find(format).map_err(|e| bad(c, e))?.clone();
     let seen = s.seen();
     let prepared = ids
@@ -10647,8 +10735,7 @@ fn save_through(
     let [out] = out.as_slice() else {
         return Err(bad(c, format!("{} made {} files where one was asked for", f.label(), out.len())));
     };
-    std::fs::write(path, &out.bytes).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
-    Ok(prepared.len())
+    Ok((prepared.len(), out.bytes.clone()))
 }
 
 /// What `export` is asked to export: an element by id or GUID, a view by name, a sheet by number; none or `project`, the

@@ -2560,6 +2560,13 @@ pub(crate) fn mm_text(x: f64) -> String {
 
 /// The family in the file at `path`: its name (its own, else the file's), and what it holds.
 pub(crate) fn read_family_file(path: &std::path::Path) -> Result<(String, Family), String> {
+    // In a browser the picked file's bytes are kept under its name (`web_files`).
+    #[cfg(target_arch = "wasm32")]
+    let text = match crate::web_files::take(path) {
+        Some(bytes) => String::from_utf8(bytes).map_err(|e| format!("{} isn't a family: {e}", path.display()))?,
+        None => bimcraft_core::files::read_family_text(path)?,
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     let text = bimcraft_core::files::read_family_text(path)?;
     let mut v: Value = serde_json::from_str(&text).map_err(|e| format!("{} isn't a family: {e}", path.display()))?;
     let name = v.as_object_mut().and_then(|o| o.remove("name")).and_then(|n| n.as_str().map(String::from));
@@ -2582,6 +2589,13 @@ fn write_family_file(path: &std::path::Path, name: &str, family: &Family) -> Res
     let mut v = serde_json::to_value(family).map_err(|e| e.to_string())?;
     v["name"] = json!(name);
     let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let name =
+            path.file_name().map_or_else(|| format!("{name}.{}", bimcraft_core::files::FAMILY), |n| n.to_string_lossy().into_owned());
+        return crate::web_files::download(&name, text.as_bytes());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 

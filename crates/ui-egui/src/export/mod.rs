@@ -462,21 +462,94 @@ impl BimApp {
     /// Writes `items` to the file `path` (a picture of several pages, a file a page beside it).
     /// `each`: a file for each item, named after `path` and the item's view.
     fn export_to(&mut self, path: PathBuf, items: Vec<Item>, options: Options, combine: bool, each: bool, vector_edges: bool) {
-        let folder = path.parent().map(PathBuf::from).unwrap_or_default();
-        let stem = path.file_stem().map(|s| literal(&s.to_string_lossy())).unwrap_or_default();
-        let name = if each { format!("{stem} - {{SheetNumber}} {{ViewName}}") } else { stem.clone() };
-        let job = Job {
-            items,
-            folder,
-            name: Some(name),
-            combine: combine.then_some(stem),
-            // The system's dialog asked before a file was written over.
-            overwrite: true,
-            options,
-            vector_projected_edges: vector_edges,
-            ..Job::default()
+        // In a browser there is no folder to write to and no thread to write on: the
+        // export is made in memory, here, and downloaded under the name asked for.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (combine, each, vector_edges);
+            self.export_download(&path, &items, &options);
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let folder = path.parent().map(PathBuf::from).unwrap_or_default();
+            let stem = path.file_stem().map(|s| literal(&s.to_string_lossy())).unwrap_or_default();
+            let name = if each { format!("{stem} - {{SheetNumber}} {{ViewName}}") } else { stem.clone() };
+            let job = Job {
+                items,
+                folder,
+                name: Some(name),
+                combine: combine.then_some(stem),
+                // The system's dialog asked before a file was written over.
+                overwrite: true,
+                options,
+                vector_projected_edges: vector_edges,
+                ..Job::default()
+            };
+            self.start_export(job);
+        }
+    }
+
+    /// Export in a browser tab: every item written in memory with the format it asks
+    /// for, each file produced downloaded under the name asked for (a suffix the
+    /// writer adds, a page's number, goes before the extension). Synchronous: a big
+    /// export holds the tab while it is made, as opening a big file does.
+    #[cfg(target_arch = "wasm32")]
+    fn export_download(&mut self, path: &std::path::Path, items: &[Item], options: &Options) {
+        let french = self.lang == crate::lang::Lang::French;
+        let name = path.file_name().map_or_else(|| "export".to_string(), |n| n.to_string_lossy().into_owned());
+        let fail = |app: &mut Self, e: String| {
+            app.status = Status {
+                text: if french { format!("Export impossible : {e}") } else { format!("Export failed: {e}") },
+                error: true,
+                folders: Vec::new(),
+            };
         };
-        self.start_export(job);
+        let Some(first) = items.first() else { return };
+        let format = match self.session.exports.find(&first.format) {
+            Ok(f) => f.clone(),
+            Err(e) => return fail(self, e),
+        };
+        let seen = self.session.seen();
+        let prepared = items
+            .iter()
+            .map(|item| {
+                let id = item.view.and_then(|guid| self.session.model.elements.id(guid));
+                export::prepare_for(&self.session.model, &seen, id, format.as_ref())
+            })
+            .collect::<Result<Vec<_>, _>>();
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            Err(e) => return fail(self, e),
+        };
+        match format.write(&prepared, options, &export::Ctx::quiet()) {
+            Ok(outs) => {
+                let mut downloaded = Vec::new();
+                for out in outs {
+                    let file = match &out.suffix {
+                        Some(suffix) => match name.rsplit_once('.') {
+                            Some((stem, ext)) => format!("{stem}{suffix}.{ext}"),
+                            None => format!("{name}{suffix}"),
+                        },
+                        None => name.clone(),
+                    };
+                    match crate::web_files::download(&file, &out.bytes) {
+                        Ok(()) => downloaded.push(file),
+                        Err(e) => return fail(self, e),
+                    }
+                }
+                self.status = Status {
+                    text: if french {
+                        format!("Téléchargé : {}", downloaded.join(", "))
+                    } else {
+                        format!("Downloaded {}", downloaded.join(", "))
+                    },
+                    error: false,
+                    folders: Vec::new(),
+                };
+            }
+            Err(e) => fail(self, e),
+        }
     }
 
     /// Prints `items` on `printer`: one PDF of them all, in a folder of its own that is removed once the spooler has it.
