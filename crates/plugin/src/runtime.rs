@@ -11,7 +11,8 @@
 //! and the plugin log keeps the whole trail, which says what the fuel went on.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use serde_json::{Value, json};
 use wasmi::{Caller, Config, Engine, Error, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};

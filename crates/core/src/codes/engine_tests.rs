@@ -865,7 +865,7 @@ fn a_room_or_a_door_is_checked_in_the_same_time_however_tall_the_building() {
         held.iter().for_each(|id| {
             check(*id);
         });
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let rounds = 5;
         for _ in 0..rounds {
             for id in held.iter().take(8) {

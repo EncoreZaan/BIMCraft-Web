@@ -700,7 +700,7 @@ fn zoomed_plan_bench() {
     let mut s = facade(side);
     let view = at(20_000.0, 20_000.0);
     let measure = |label, s: &Session, view| {
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let (drawing, built) = builds(|| render::draw_near(&s.model, LEVEL, view));
         eprintln!("{label}: {:?}, {built} builds, {} primitives", start.elapsed(), drawing.prims.len());
         drawing

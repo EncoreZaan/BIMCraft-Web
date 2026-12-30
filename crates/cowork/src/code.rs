@@ -4,7 +4,6 @@
 
 use std::fmt;
 
-use ring::rand::SecureRandom;
 use ring::{digest, hmac};
 
 /// Crockford's base 32: digits and letters, but not I, L, O (read as 1, 1 and 0) and U.
@@ -17,7 +16,7 @@ impl Code {
     /// A new code, from the system's random numbers.
     pub fn new() -> Result<Code, String> {
         let mut bytes = [0u8; 10];
-        ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| "the system gave no random numbers for a code".to_string())?;
+        crate::rand::SysRand.fill(&mut bytes).map_err(|_| "the system gave no random numbers for a code".to_string())?;
         Ok(Code(bytes))
     }
 

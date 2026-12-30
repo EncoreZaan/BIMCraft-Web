@@ -10,7 +10,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 use ring::digest;
-use ring::rand::{SecureRandom, SystemRandom};
+use crate::rand::SysRand;
 use serde_json::{Value, json};
 
 use crate::noise::{self, PROLOGUE};
@@ -49,7 +49,7 @@ pub(crate) fn unhex(v: &Value) -> Option<[u8; 32]> {
 /// A nonce of the system's randomness.
 pub(crate) fn nonce() -> Result<[u8; 32], String> {
     let mut n = [0u8; 32];
-    SystemRandom::new().fill(&mut n).map_err(|_| "the system gave no random numbers".to_string())?;
+    SysRand.fill(&mut n).map_err(|_| "the system gave no random numbers".to_string())?;
     Ok(n)
 }
 
@@ -77,7 +77,7 @@ pub fn knock(addr: SocketAddr, name: &str, version: &str, timing: Timing, shown:
     let mut s = TcpStream::connect_timeout(&addr, timing.handshake).map_err(|e| format!("couldn't reach {addr}: {e}"))?;
     s.set_read_timeout(Some(timing.handshake)).map_err(lost)?;
     s.set_write_timeout(Some(timing.handshake)).map_err(lost)?;
-    let (initiator, msg1) = noise::initiate(&psk(), PROLOGUE, b"", &SystemRandom::new())?;
+    let (initiator, msg1) = noise::initiate(&psk(), PROLOGUE, b"", &SysRand)?;
     let Ok(msg2) = wire::write_raw(&mut s, &msg1).and_then(|()| wire::read_raw(&mut s)) else {
         return Err("the host doesn't take knocks: ask for the code".into());
     };

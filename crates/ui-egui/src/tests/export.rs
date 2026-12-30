@@ -151,7 +151,7 @@ fn preview_meshes(h: &Harness<BimApp>, texture: egui::TextureId) -> Vec<(egui::R
 }
 
 fn wait_for_preview(h: &mut Harness<BimApp>) {
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     while !h.state().export_dialog.as_ref().is_some_and(|d| d.preview_ready()) {
         assert!(start.elapsed() < Duration::from_secs(120), "the preview never came: {}", h.state().status.text);
         h.step();

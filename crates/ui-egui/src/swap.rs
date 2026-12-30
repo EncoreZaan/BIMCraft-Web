@@ -2,7 +2,8 @@
 //! macOS, the pagefile on Windows), so everything will be slower until memory is freed. The core decides
 //! ([`bimcraft_core::memory::SwapWatch`]); this samples the machine every few seconds and shows a banner while it lasts.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::memory::{self, Swap, SwapWatch};
 use egui::{Frame, RichText, Stroke, Ui, vec2};

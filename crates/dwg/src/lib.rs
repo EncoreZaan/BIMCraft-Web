@@ -16,7 +16,8 @@ use std::io::{Cursor, Read, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 /// The argument that makes an app the child that reads one DWG: `<app> --dwg-to-dxf <path>`.
 pub const CHILD_ARG: &str = "--dwg-to-dxf";

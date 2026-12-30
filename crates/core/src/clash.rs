@@ -356,7 +356,7 @@ pub(crate) fn export(s: &mut Session, p: &Value) -> Result<Value, String> {
     }
     let q = serde_json::from_value(arguments).map_err(|e| bad(c, e))?;
     let report = check(&s.model, q).map_err(|e| bad(c, e))?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let topics: Vec<_> = report
         .clashes
         .iter()

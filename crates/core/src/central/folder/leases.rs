@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::central::ChangeSummary;
-use std::time::Instant;
+use web_time::Instant;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

@@ -1,6 +1,7 @@
 //! The ink a non-masking region keeps above it: in elevations, on sheets, along a region's edge, and what it costs.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use serde_json::{Value, json};
 

@@ -36,7 +36,7 @@ pub fn key(parts: &[&[u8]]) -> String {
 impl Cache {
     /// A cache in `dir`, or none (`None`: nothing is kept).
     pub fn new(dir: Option<PathBuf>) -> Cache {
-        Cache { dir, clock: Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())) }
+        Cache { dir, clock: Arc::new(|| web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs())) }
     }
 
     /// The same, told the time by `clock`, for tests.

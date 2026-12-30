@@ -4,7 +4,8 @@ use crate::ids::Guid;
 use crate::model::Id;
 use serde_json::{Value, json};
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 fn lease_project() -> (tempfile::TempDir, Folder, [Id; 2]) {
     let dir = tempfile::tempdir().unwrap();

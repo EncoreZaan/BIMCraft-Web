@@ -57,7 +57,7 @@ fn moving_the_3d_pointer_reuses_the_rendered_scene_for_a_stack_of_forms() {
     let ed = editor(&h);
     let expected: Vec<_> = (0..32).rev().map(Picked::Form).collect();
     let (model, mesh) = ed.orbit.scene.as_ref().unwrap().clone();
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     for i in 0..16 {
         let at = editor(&h).drawn_3d().unwrap().screen(h.state().view_rect, [-150. + f64::from(i) * 20., 100., 315.]);
         h.hover_at(at);

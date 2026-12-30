@@ -14,7 +14,8 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::bridge::{MAX_LINE, Request};
 use serde_json::{Map, Value, json};

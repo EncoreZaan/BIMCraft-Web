@@ -5,7 +5,8 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 /// The oldest Python a script runs in: what macOS has, and what every supported Linux has or installs.
 pub const OLDEST: (u32, u32) = (3, 9);

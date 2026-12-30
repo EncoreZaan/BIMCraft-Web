@@ -70,7 +70,7 @@ impl Guest {
         s.set_nodelay(true)?;
         s.set_read_timeout(Some(timing.handshake))?;
         s.set_write_timeout(Some(timing.handshake))?;
-        let (initiator, msg1) = noise::initiate(&code.psk(), PROLOGUE, b"", &ring::rand::SystemRandom::new()).map_err(io::Error::other)?;
+        let (initiator, msg1) = noise::initiate(&code.psk(), PROLOGUE, b"", &crate::rand::SysRand).map_err(io::Error::other)?;
         // The host hangs up on a wrong code, a kicked guest or a locked-out address before or after the first message is out.
         let Ok(msg2) = wire::write_raw(s, &msg1).and_then(|()| wire::read_raw(s)) else {
             return Err(io::Error::other(
@@ -104,12 +104,12 @@ impl Guest {
         })?;
         let guest = Guest { tx, latest, events, early: Default::default(), stream: s.try_clone()?, writer: Some(writer) };
         // What the host sent before its welcome (a change being made as this guest came in) is in the welcome.
-        let mut until = Some(std::time::Instant::now() + WELCOME);
+        let mut until = Some(web_time::Instant::now() + WELCOME);
         // Who this guest is comes before the welcome, which is the same for everyone who comes in on it.
         let mut you = Value::Null;
         let first = loop {
             let next = match until {
-                Some(t) => guest.events.recv_timeout(t.saturating_duration_since(std::time::Instant::now())),
+                Some(t) => guest.events.recv_timeout(t.saturating_duration_since(web_time::Instant::now())),
                 None => guest.events.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match next {

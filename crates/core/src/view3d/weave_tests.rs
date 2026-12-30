@@ -618,7 +618,7 @@ fn the_recess_of_a_round_column_is_smooth() {
 #[test]
 #[ignore = "times the cutting, by hand"]
 fn priority_speed() {
-    use std::time::Instant;
+    use web_time::Instant;
     let model = crate::sample::tower::tower_on(crate::sample::tower::Plate::REFERENCE, 3).unwrap();
     let mut s = Session::new();
     s.reset(model, None);

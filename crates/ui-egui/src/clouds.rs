@@ -8,7 +8,8 @@ use crate::popup::Modal;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::cloud::ScanRead;
 use bimcraft_core::engine::{IndexBuilt, Session};

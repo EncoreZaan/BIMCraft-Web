@@ -447,7 +447,7 @@ fn a_big_survey_is_followed_in_reasonable_time() {
     }
     let side = f64::from(n - 1) * 1000.0;
     run(&mut s, "toposolid", json!({"boundary": [[0, 0], [side, 0], [side, side], [0, side]], "points": points}));
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     let r = run(&mut s, "catchments", json!({"rainfall": 100}));
     let took = started.elapsed();
     // Every piece drains somewhere, and the catchments make up the ground.

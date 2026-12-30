@@ -767,7 +767,7 @@ pub fn landxml_export(s: &mut Session, p: &Value) -> Result<Value, String> {
     }
     let site = m.site().clone();
     let to = |q: [f64; 3]| if shared { site.to_shared(q) } else { q };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let text = write(m, &surfaces, &to, shared, now);
     std::fs::write(&path, text.as_bytes()).map_err(|e| bad(c, format!("{path}: {e}")))?;
     let told: Vec<Value> = ids

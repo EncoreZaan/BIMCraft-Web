@@ -3001,7 +3001,7 @@ fn a_hover_over_19k_points_takes_under_10_ms_in_release() {
     let f = s.model.shapeable(ground).unwrap();
     let cam = camera(&s);
     let picks = crate::view3d::ShapePicks::of(&s.model, &f);
-    let clock = std::time::Instant::now();
+    let clock = web_time::Instant::now();
     for k in 0..50 {
         std::hint::black_box(picks.in_3d(&cam, (400.0 + 8.0 * f64::from(k), 400.0), 8.0));
     }
@@ -3022,7 +3022,7 @@ fn a_point_move_on_19k_points_takes_under_50_ms_in_release() {
     let mid = points[points.len() / 2];
     for k in 0..40 {
         let at = [mid[0] + 40.0 * f64::from(k), mid[1]];
-        let clock = std::time::Instant::now();
+        let clock = web_time::Instant::now();
         moved(&mut s, ground, P2(at[0], at[1]), P2(at[0] + 40.0, at[1]));
         drawn(&s);
         best = best.min(clock.elapsed());
@@ -3035,7 +3035,7 @@ fn a_point_move_on_19k_points_takes_under_50_ms_in_release() {
 #[test]
 #[ignore = "a timing, run by hand in a release build"]
 fn timing_of_one_point_edits_on_big_surveys() {
-    use std::time::Instant;
+    use web_time::Instant;
     // `toposolid` takes 10,000 points at most: the last is as many as a toposolid holds.
     for n in [1_000, 5_000, 9_800, 18_700] {
         let mut s = plain();

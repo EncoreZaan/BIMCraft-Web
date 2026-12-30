@@ -7,7 +7,7 @@
 //! After it, each side seals what it sends with its own [`Cipher`]: ChaCha20-Poly1305 with a counter as the nonce, so frames are
 //! taken only in the order they were sent. Frames are longer than Noise's 64 KB transport messages may be; the sealing is the same.
 
-use ring::rand::SecureRandom;
+use crate::rand::SysRand;
 use ring::{aead, agreement, digest, hmac};
 
 const NAME: &[u8] = b"Noise_NNpsk0_25519_ChaChaPoly_SHA256";
@@ -165,8 +165,17 @@ impl State {
     }
 }
 
-fn ephemeral(rng: &dyn SecureRandom) -> Result<(agreement::EphemeralPrivateKey, Vec<u8>), String> {
-    let e = agreement::EphemeralPrivateKey::generate(&agreement::X25519, rng).map_err(|_| "no random numbers for a key".to_string())?;
+// ring generates an ephemeral key only from its own sealed `SecureRandom`, which wasm32-unknown-unknown
+// does not have; and a browser has no socket for Co-Work anyway, so the handshake stops here there.
+#[cfg(target_arch = "wasm32")]
+fn ephemeral(_rng: &SysRand) -> Result<(agreement::EphemeralPrivateKey, Vec<u8>), String> {
+    Err("Co-Work does not run in a browser".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ephemeral(_rng: &SysRand) -> Result<(agreement::EphemeralPrivateKey, Vec<u8>), String> {
+    let e = agreement::EphemeralPrivateKey::generate(&agreement::X25519, &ring::rand::SystemRandom::new())
+        .map_err(|_| "no random numbers for a key".to_string())?;
     let public = e.compute_public_key().map_err(|_| "a key had no public half".to_string())?;
     Ok((e, public.as_ref().to_vec()))
 }
@@ -191,7 +200,7 @@ pub(crate) struct Initiator {
 }
 
 /// The guest's first message (`-> psk, e`), with `payload` sealed in it.
-pub(crate) fn initiate(psk: &[u8; 32], prologue: &[u8], payload: &[u8], rng: &dyn SecureRandom) -> Result<(Initiator, Vec<u8>), String> {
+pub(crate) fn initiate(psk: &[u8; 32], prologue: &[u8], payload: &[u8], rng: &SysRand) -> Result<(Initiator, Vec<u8>), String> {
     let mut state = State::new(prologue);
     state.mix_key_and_hash(psk);
     let (e, mut msg) = ephemeral(rng)?;
@@ -218,7 +227,7 @@ pub(crate) fn respond(
     prologue: &[u8],
     msg: &[u8],
     payload: &[u8],
-    rng: &dyn SecureRandom,
+    rng: &SysRand,
 ) -> Result<(Vec<u8>, Vec<u8>, Transport), String> {
     let mut state = State::new(prologue);
     state.mix_key_and_hash(psk);

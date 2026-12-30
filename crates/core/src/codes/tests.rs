@@ -1781,7 +1781,7 @@ fn a_stair_in_a_tower_measures_its_headroom_to_what_is_over_it_and_only_that() {
         assert!(under < top + 2100.0, "{id} at {under}, over a stair whose top step is at {top}");
     }
     // The tower's whole height is not looked through: as quick at 12 storeys as the code check needs while drawing.
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     for _ in 0..10 {
         crate::codes::stair_findings(m, &st);
     }

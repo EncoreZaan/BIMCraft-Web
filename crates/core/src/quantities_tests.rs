@@ -445,7 +445,7 @@ fn quantities_cost_per_member_at_two_sizes() {
     for storeys in [5_u32, 20] {
         let mut s = Session::new();
         s.reset(tower_on(Plate::SMALL, storeys).unwrap(), None);
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let r = run(&mut s, "quantities", json!({}));
         let took = started.elapsed();
         let n = r["rows"].as_array().map_or(1, |rows| rows.iter().map(|row| row["count"].as_u64().unwrap_or(0)).sum::<u64>()).max(1);

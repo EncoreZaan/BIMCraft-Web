@@ -160,7 +160,7 @@ fn a_wall_of_a_hundred_windows_is_read_in_a_moment() {
     let m = &s.model;
     let ids: Vec<Id> = m.elements.iter().filter(|(_, e)| e.category() == "window").map(|(id, _)| *id).collect();
     assert_eq!(ids.len(), 100);
-    let from = std::time::Instant::now();
+    let from = web_time::Instant::now();
     for _ in 0..100 {
         for id in &ids {
             assert_eq!(m.window_unit(*id).unwrap().members.len(), 1);

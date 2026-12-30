@@ -140,7 +140,7 @@ impl Backing {
             }
             #[cfg(not(any(unix, windows)))]
             Backing::File(f) => {
-                let mut f = f;
+                let mut f = f.try_clone().map_err(broken)?;
                 f.seek(SeekFrom::Start(at)).map_err(broken)?;
                 f.read_exact(buf).map_err(broken)
             }
@@ -695,7 +695,7 @@ pub(crate) fn build_tuned(
     let classes = measured.iter().any(|(_, s)| s.classed);
     let mut id = [0u8; 16];
     if getrandom::fill(&mut id).is_err() {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let nanos = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         id = (nanos ^ u128::from(count) << 64).to_le_bytes();
     }
     let header =

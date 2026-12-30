@@ -1423,7 +1423,7 @@ mod tests {
             elements.push(way(2 * i + 2, &square(x, y, 20.0), r#""building:part":"yes","height":"5""#));
         }
         let osm = parse(&file(&elements)).unwrap();
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let f = buildings(&osm, &with_parts());
         assert_eq!((f.buildings.len(), f.replaced), (2000, 2000));
         assert!(start.elapsed().as_secs_f64() < 5.0, "{:?}", start.elapsed());

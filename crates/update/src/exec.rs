@@ -7,7 +7,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 /// How much of what a program prints is kept: it's for a message, not for use.
 const KEEP: usize = 16 << 10;

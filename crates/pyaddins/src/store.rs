@@ -188,6 +188,10 @@ enum Trash {
 impl Trash {
     fn delete(&self, path: &Path) -> Result<(), String> {
         match self {
+            // A browser has no system Trash (and no folder of scripts): say so rather than delete outright.
+            #[cfg(target_arch = "wasm32")]
+            Trash::Os => Err(format!("{} cannot be moved to a Trash from a browser", path.display())),
+            #[cfg(not(target_arch = "wasm32"))]
             Trash::Os => trash::delete(path).map_err(|e| e.to_string()),
             Trash::Dir(dir) => {
                 std::fs::create_dir_all(dir).map_err(|e| format!("{} could not be made: {e}", dir.display()))?;

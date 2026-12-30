@@ -3,7 +3,8 @@
 //! network (no test reaches a provider).
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_assistant::net::Net;
 use bimcraft_assistant::testing::Fake;

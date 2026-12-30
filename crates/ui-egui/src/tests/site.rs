@@ -3,7 +3,8 @@
 //! site; Build Shell works on the selection.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::geo::{Bbox, GeoSource, Reply};
 use egui_kittest::kittest::NodeT;

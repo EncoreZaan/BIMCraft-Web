@@ -262,16 +262,16 @@ fn timing_a_plan_of_a_tag_on_every_joist_of_a_twenty_metre_floor() {
     // The same plan with no tags, for a baseline.
     let mut bare = (*s.model).clone();
     bare.elements.retain(|_, e| !matches!(e, crate::model::Element::Tag(_)));
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let d = render::draw(&bare, 100000, view);
     let bare_drawn = t.elapsed();
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let _ = render::png(&d);
     println!("no tags: drawn in {bare_drawn:?}, lettered in {:?}", t.elapsed());
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let d = render::draw(&s.model, 100000, view);
     let drawn = t.elapsed();
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let _ = render::png(&d);
     println!("{} tags: drawn in {drawn:?}, lettered in {:?}", joists.len(), t.elapsed());
 }

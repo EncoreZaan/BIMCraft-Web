@@ -418,7 +418,7 @@ mod tests {
             for units in ["m", "ft"] {
                 let mut s = Session::new();
                 let placed = s.execute("point_cloud", &json!({"path": file, "units": units, "level": "Level 1", "spacing": 0})).unwrap();
-                let t0 = std::time::Instant::now();
+                let t0 = web_time::Instant::now();
                 let r = s.execute("toposurface_from_cloud", &json!({"cloud": placed["id"], "spacing": 3000}));
                 println!("{} in {units}: {:?} {:?}", file.display(), t0.elapsed(), r);
             }

@@ -17,7 +17,8 @@ use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use super::{Reading, normalized, note, shown};
 

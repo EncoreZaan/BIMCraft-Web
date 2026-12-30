@@ -1,5 +1,6 @@
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 /// The app on its start page, its recent files kept in `dir`.
 fn home(dir: &std::path::Path, files: &[&std::path::Path]) -> Harness<'static, BimApp> {

@@ -3828,7 +3828,7 @@ mod tests {
     #[ignore = "times a big project: release, by hand"]
     fn a_section_s_picture_on_the_card_and_on_the_processor_timed() {
         use bimcraft_core::render;
-        use std::time::Instant;
+        use web_time::Instant;
         let Ok(path) = std::env::var("BIMCRAFT_TIMING") else { return };
         let Some(mut gpu) = headless() else { return };
         let mut s = Session::new();
@@ -4038,9 +4038,9 @@ mod tests {
         let ctx = egui::Context::default();
         assert!(!gpu.prepare_upload(&ctx, &first).unwrap());
         assert!(!gpu.prepare_upload(&ctx, &latest).unwrap());
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(10);
         while !gpu.prepare_upload(&ctx, &latest).unwrap() {
-            assert!(std::time::Instant::now() < deadline, "worker upload did not finish");
+            assert!(web_time::Instant::now() < deadline, "worker upload did not finish");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(gpu.mesh.as_ref().is_some_and(|up| Arc::ptr_eq(&up.mesh, &latest)));
@@ -4061,9 +4061,9 @@ mod tests {
         gpu.draw(&drawn, &cam, &[], PAPER).unwrap();
         let pixels = read(&gpu);
         let ctx = egui::Context::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(10);
         while !gpu.preload(&ctx, Some(&next)).unwrap() {
-            assert!(std::time::Instant::now() < deadline, "the preload did not finish");
+            assert!(web_time::Instant::now() < deadline, "the preload did not finish");
             // The mesh drawn stays drawn meanwhile, with no upload of its own.
             assert!(gpu.prepare_upload(&ctx, &drawn).unwrap(), "the mesh drawn is kept");
             gpu.draw(&drawn, &cam, &[], PAPER).unwrap();
@@ -5638,7 +5638,7 @@ floor {}"#,
     #[test]
     #[ignore]
     fn gpu_speed() {
-        use std::time::Instant;
+        use web_time::Instant;
         let Some(mut gpu) = headless() else { return };
         let mut s = Session::new();
         s.execute("highrise", &serde_json::json!({})).unwrap();

@@ -1,0 +1,209 @@
+# Spike BIMCraft dans le navigateur — état au 30 décembre 2026
+
+## Verdict, en une phrase
+
+**Le code du spike est complet et compile pour `wasm32-unknown-unknown` (UI egui
+entière incluse), mais le `.wasm` final n'a pas pu être produit sur cette VM :
+la génération de code de `bimcraft-core` dépasse ses 6 Go de RAM, en wasm
+comme en natif.** Il n'y a donc ni `dist/`, ni capture d'écran, ni preuve
+d'exécution dans un navigateur à ce stade — ce serait malhonnête de prétendre
+le contraire. Il manque une seule chose : lancer `apps/bimcraft-web/build.sh`
+sur une machine avec ≥ 12 Go de RAM, puis servir `dist/` en HTTPS pour tester
+sur l'iPad.
+
+Base : commit `b367045d834c4c85ba3ed8597d57718ec85bfc04` (merge PR #1329,
+30 déc. 2026), branche locale `web-spike`, aucun push, aucune publication.
+Diff : 146 fichiers modifiés (+555/−257), plus `apps/bimcraft-web/`,
+`crates/cowork/src/rand.rs` et ce fichier. Le clone propre du test de
+compilation (`~/workspace/bimcraft-wasm-test/`) est intact.
+
+## Ce qui est prouvé
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Compilation wasm complète (core + UI egui + satellites + point d'entrée web) | `cargo check -p bimcraft-web --target wasm32-unknown-unknown -j 2` | ✅ exit 0 |
+| Compilation native après gating (syntaxe/cfg desktop préservés) | `cargo check -p bimcraft-ui-egui -j 1` | ✅ exit 0 (9 min 53) |
+| Build `.wasm` final | voir « Le mur » ci-dessous | ❌ OOM sur cette VM |
+| Exécution navigateur, capture, interaction | — | ⏳ pas encore, faute de build |
+
+`cargo check` prouve la compilation, pas l'exécution : les stubs
+`std::fs`/`std::thread` de la cible wasm peuvent encore échouer à l'appel
+(voir « Limites connues »).
+
+## Le mur : mémoire de compilation, pas le code
+
+Tailles : `crates/core/src` = 577 760 lignes de Rust (`commands.rs` 45 514,
+`model.rs` 22 276, `render.rs` 17 403, `view3d.rs` 13 530),
+`crates/ui-egui/src` = 342 360 lignes. VM : ~8 Go de RAM, limite de cellule
+6 442 450 944 octets, 1,5 CPU, swap 1 Go (`swapon` d'un fichier plus grand :
+`Operation not permitted`).
+
+`rustc --crate-name bimcraft_core` monte à **5,7–5,9 Go de RSS** puis est tué
+(signal 9, OOM) ou thrash-e dans le swap. Configurations essayées, toutes en
+échec sur `bimcraft-core`, wasm et natif confondus :
+
+- release défaut `-j 2`, puis `-j 1` opt-level 2, 1, 0 ; codegen-units 1, 2, 4
+- dev opt-level 0, debug=0, codegen-units 16, 32, 256
+- `RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C panic=abort -Z mir-opt-level=0 -C debuginfo=0"`
+  (meilleure progression CPU, OOM à ~5 min quand même, y compris en relance
+  pour réutiliser l'incrémental)
+- `MALLOC_ARENA_MAX=1`, jemalloc en `LD_PRELOAD`, toolchain nightly
+  1.103.0 (29 déc. 2026) : même mur
+- build natif de `bimcraft-core` seul, mêmes réglages : OOM aussi — le crate
+  demande simplement plus de 6 Go pour son codegen, quelle que soit la cible
+
+Ce n'est donc ni un échec de BIMCraft, ni un échec de l'iPad : c'est un
+problème de machine de build. Routes pour passer, par ordre de simplicité :
+
+1. **Machine plus grosse** (PC de Téo 32 Go, ou un VPS 12 Go avec son accord
+   explicite) : `apps/bimcraft-web/build.sh`, quelques minutes, puis servir
+   `dist/`. C'est la route recommandée.
+2. Découper `bimcraft-core` en plusieurs crates (gros chantier, décision
+   upstream IPedrax).
+3. Compiler en deux temps (bitcode LLVM par codegen-unit puis `llc`
+   séquentiel) : faisable en théorie, fragile, non tenté.
+
+## Modifications faites
+
+### Micro-correctifs du test de compilation, réappliqués
+
+- `crates/core/Cargo.toml` : dépendances cible wasm `getrandom` feature
+  `wasm_js`, et `getrandom` 0.2 feature `js` (active le backend JS du
+  getrandom de `ring` par unification de features).
+- `crates/core/src/cloud/copc.rs`, `crates/core/src/cloud/index.rs` :
+  fallback nuages de points, import `Seek` + `try_clone()` avant `seek`
+  (`&File` n'implémente pas `Seek` en wasm).
+
+### Gating wasm des modules desktop (stubs propres, code desktop intact)
+
+Principe : `cfg(target_arch = "wasm32")` dans les crates satellites plutôt
+que réécrire l'UI ; en wasm, chaque module renvoie une erreur propre ou ne
+fait rien, jamais un panic.
+
+- **Updater** (`crates/update/`) et **assistant réseau** (`crates/assistant/`) :
+  `ureq` déplacé en dépendance `cfg(not(target_arch = "wasm32"))` (c'est
+  `rustls`/`ring` via `ureq` qui bloquait) ; petit parser d'URL maison
+  remplaçant `ureq::http::Uri` sur toutes les plateformes, pour garder les
+  règles d'hôtes autorisés testables en wasm ; en wasm, `get`/`send`
+  retournent une erreur propre (« not fetched / does not reach the network
+  from a browser »).
+- **Assistant, scellement** (`crates/assistant/src/seal.rs`) : natif
+  `ring::rand::SystemRandom`, wasm `getrandom::fill` (Web Crypto).
+- **Co-Work** (`crates/cowork/`) : `SecureRandom` de ring est scellé,
+  impossible à implémenter pour un wrapper ; nouveau
+  `crates/cowork/src/rand.rs` (`SysRand::fill` : ring en natif, getrandom en
+  wasm), signatures `noise.rs` adaptées ; en wasm, `ephemeral()` retourne
+  `Err("Co-Work does not run in a browser")` — pas de socket navigateur de
+  toute façon.
+- **PyAddins** (`crates/pyaddins/`) : `trash` en dépendance non-wasm ; en
+  wasm, `Trash::Os` retourne une erreur propre au lieu de supprimer.
+  (L'exécution Python elle-même n'est pas branchée par l'entrée web.)
+- **Geofetch, plugin downloads** : non branchés par l'entrée web (pas de
+  dossier, pas de thread plugins, pas de settings, pas de bridge, pas de
+  check de mise à jour au démarrage).
+- **Presse-papiers** (`crates/ui-egui/`) : `arboard` en dépendance non-wasm ;
+  en wasm, `system_clipboard`/`on_clipboard` retournent `None`.
+- **Dialogues fichiers** (`crates/ui-egui/src/dialog.rs`) : rfd est déjà
+  async dans l'UI, mais en web un fichier choisi est des octets, pas un
+  chemin, et tout l'aval ouvre des chemins. En wasm, `wait()` annule
+  proprement (log + `None`) ; pas d'import fichier dans ce spike.
+- **Divers UI** : `open_path` erreur propre en wasm, bouton dossier scripts
+  PyAddins sans effet, `refresh_millihertz` retourne `None` (pas de fenêtre
+  winit ; `requestAnimationFrame` pace les frames).
+- **egui-winit vendored** (`vendor/egui-winit/`) : `arboard` exclu aussi en
+  wasm32 (feature clipboard d'eframe) — correctif upstream-able.
+
+### `web-time` : le piège runtime principal
+
+`std::time::Instant::now()` et `SystemTime::now()` **paniquent** sur
+`wasm32-unknown-unknown`. Il y en a ~140 usages non-test dans core+UI
+(orbit, gpu, pacing, autosave…) : l'interface aurait paniqué à la première
+interaction. Solution : crate `web-time` 1.1 (déjà dans `Cargo.lock` en
+transitif), drop-in `Instant`/`SystemTime` — std en natif,
+`performance.now`/`Date.now` en wasm. Ajouté au workspace et à 10 crates,
+remplacement mécanique dans ~150 fichiers. C'est l'essentiel du diff en
+nombre de fichiers, et c'est un changement propre à proposer upstream.
+
+### Point d'entrée web (`apps/bimcraft-web/`, nouveau)
+
+- `src/lib.rs` (entièrement `#[cfg(target_arch = "wasm32")]`) :
+  `eframe::WebRunner` + canvas `#bimcraft-canvas`, logger console, panic
+  hook vers `console.error` avec préfixe « BIMCraft panicked: ».
+- Démarrage sans disque : session sur la maison d'exemple embarquée du core
+  (`session.script(SAMPLE)`, `start_here()`), ou projet vide.
+- Paramètres d'URL : `?model=empty` (projet vide), `?model=start` (page
+  d'accueil sur l'exemple), défaut maison d'exemple ; `?lang=fr` (sinon
+  langue du navigateur, sinon anglais) ; `?backend=gl` force WebGL2,
+  `?backend=webgpu` force WebGPU, sinon wgpu choisit.
+- `app.own_title_bar = false`, limites/features wgpu via
+  `bimcraft_ui_egui::limits_for`/`features_for` comme le desktop.
+- `index.html` : plein écran, `touch-action: none`, meta viewport iPad,
+  `apple-mobile-web-app-capable`, overlay de chargement en français.
+- `build.sh` : cargo release wasm + `wasm-bindgen --target web` + copie de
+  `index.html` dans `dist/`, affiche les tailles (brut et gzip). Outils :
+  `wasm-bindgen-cli` 0.2.129 (aligné sur le `Cargo.lock`), installé en espace
+  utilisateur sur cette VM.
+
+### Threads
+
+Aucun thread WASM au premier passage : pas d'exigence COOP/COEP, pas de
+`SharedArrayBuffer`. La plupart des `std::thread::Builder::spawn` du code
+vérifient `is_ok()`, donc échouent proprement en wasm. Restent quelques
+`std::thread::spawn` directs potentiellement paniquants s'ils sont appelés
+(ex. `crates/ui-egui/src/assistant.rs:353`, spacemouse) — à vérifier à
+l'exécution, l'assistant n'étant pas branché dans l'entrée web.
+
+## Limites connues / non prouvé
+
+- **Exécution jamais observée** : pas de build, donc pas de console, pas de
+  capture, pas d'interaction testée. Premier lancement = vraie inconnue
+  (panics runtime possibles : threads directs, `std::fs`, autosave).
+- **Fichiers** : ni import (sélecteur = octets, core = chemins, pas d'API
+  bytes évidente), ni export, ni persistance. Le modèle vit dans l'onglet ;
+  fermer l'onglet = tout perdre. Ne pas travailler sur l'unique copie de
+  quoi que ce soit.
+- **Desktop seulement, absent ici** : PyAddins, CLI/MCP stdio, updater,
+  Co-Work, plugins, assistant réseau, presse-papiers image/texte riche,
+  dialogues natifs.
+- **Gros modèles / IFC** face aux limites mémoire de Safari : non testés,
+  probablement le vrai plafond à terme.
+- **Tactile / Pencil** : egui gère le tactile de base, mais rien n'a été
+  testé sur un vrai iPad ; l'UX Pencil (pression, gestes) est un chantier
+  séparé.
+- **Tests du dépôt non relancés** (notamment les tests update qui scannent
+  les manifests pour la règle réseau : le déplacement de `ureq` en section
+  target-cfg est à vérifier par la suite de tests native).
+- **Taille du `.wasm`** : inconnue tant que le build n'a pas eu lieu
+  (attendre plusieurs dizaines de Mo brut vu la taille du code ; gzip
+  aidera, mais le premier chargement iPad se comptera en secondes).
+
+## Hébergement pour tester sur l'iPad Pro M5 — décision à Téo
+
+Rien n'a été déployé. Une fois `dist/` produit sur une machine ≥ 12 Go :
+
+- **HTTPS obligatoire** en pratique : WebGPU et Web Crypto exigent un
+  contexte sécurisé ; en HTTP simple, repli WebGL2 au mieux.
+- **Option A — sous-domaine privé de Téo** (ex. un `*.blackboxia.trade`
+  derrière son reverse-proxy habituel, accès restreint) : recommandé.
+  Build non officiel d'un projet tiers, mieux vaut ne pas l'exposer
+  publiquement sans l'accord d'IPedrax.
+- **Option B — hébergement statique public** (GitHub Pages, Netlify…) :
+  simple, mais publie un build non officiel de BIMCraft ; à ne faire
+  qu'avec l'accord de l'auteur, idéalement via l'issue/PR upstream.
+- **Option C — local** : servir `dist/` depuis le PC de Téo sur le réseau
+  domestique ; Safari iPad en HTTP local = pas de WebGPU, tester alors
+  `?backend=gl`.
+- **COOP/COEP** : inutiles pour ce spike (mono-thread). À prévoir seulement
+  si des threads WASM arrivent plus tard (`Cross-Origin-Opener-Policy:
+  same-origin` + `Cross-Origin-Embedder-Policy: require-corp`).
+
+## Suite proposée
+
+1. Téo choisit la machine de build (son PC 32 Go, ou un de ses VPS 12 Go
+   avec accord explicite) et l'hébergement (A recommandé).
+2. Build + capture headless Chromium (backend par défaut, puis `?backend=gl`
+   pour prouver WebGL2) + console, avant tout test iPad.
+3. Test réel Safari iPad Pro M5 : démarrage maison d'exemple, orbite
+   tactile, Pencil, `?model=empty`.
+4. Ensuite seulement : issue/PR à IPedrax avec le journal ci-dessus
+   (micro-correctifs + `web-time` + gating), si Téo le souhaite.

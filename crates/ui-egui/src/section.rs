@@ -1368,7 +1368,8 @@ mod worker_tests {
     use super::*;
     use crate::Sheet;
     use bimcraft_core::engine::Session;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     fn harness() -> (egui_kittest::Harness<'static, BimApp>, Id) {
         let mut session = Session::new();

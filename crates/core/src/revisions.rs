@@ -369,7 +369,7 @@ pub fn tag_family() -> Result<crate::family::Family, String> {
 
 /// Today's year, month and day, in UTC.
 pub fn today() -> (i64, u32, u32) {
-    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+    let days = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
     civil(i64::try_from(days).unwrap_or(0))
 }
 

@@ -14,7 +14,12 @@ workspace = true
 testing = []
 
 [dependencies]
+web-time = { workspace = true }
 serde_json = { workspace = true }
 semver = { workspace = true }
-ureq = { workspace = true }
 ring = { workspace = true }
+
+# HTTPS through ureq/rustls is the desktop's: in a browser there is no socket to open (and rustls has no
+# randomness on wasm32-unknown-unknown), so `net::Ureq` answers with an error there instead.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { workspace = true }

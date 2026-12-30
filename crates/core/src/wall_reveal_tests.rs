@@ -375,7 +375,7 @@ fn reveal_timing() {
     }
     let round = run(&mut s, "wall", json!({"points": [[0, 9000], [6000, 9000]], "arc": 120, "height": 3000}))["ids"][0].as_u64().unwrap();
     let time = |what: &str, f: &mut dyn FnMut()| {
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         f();
         println!("{what}: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
     };
@@ -582,7 +582,7 @@ fn groove_timing() {
     run(&mut s, "wall", json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000], [0, 0]], "height": 3000}));
     let walls: Vec<Id> = s.model.elements.iter().filter(|(_, e)| matches!(e, crate::model::Element::Wall(_))).map(|(id, _)| *id).collect();
     let time = |m: &Model| {
-        let at = std::time::Instant::now();
+        let at = web_time::Instant::now();
         let _ = crate::view3d::solids(m);
         at.elapsed()
     };

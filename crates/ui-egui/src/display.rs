@@ -45,7 +45,7 @@ enum Kind {
 
 /// This year, for the date the sun's row starts with: the sun stands nearly alike on a date year after year.
 fn this_year() -> u64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     1970 + now / 31_556_952
 }
 

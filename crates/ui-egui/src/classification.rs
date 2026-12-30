@@ -82,7 +82,7 @@ struct Progress {
     error: Option<String>,
     finished: bool,
     /// When the batch being waited for was handed over.
-    since: Option<std::time::Instant>,
+    since: Option<web_time::Instant>,
     /// Tokens the provider counted, not yet added to the project's.
     usage: Usage,
 }
@@ -950,7 +950,7 @@ impl BimApp {
                 if c2.load(Ordering::Relaxed) {
                     break;
                 }
-                let at = std::time::Instant::now();
+                let at = web_time::Instant::now();
                 note(&|p| p.since = Some(at));
                 let mut used = Usage::default();
                 let result = ask_model(provider, net.as_ref(), &model_id, &key, text, &mut used);

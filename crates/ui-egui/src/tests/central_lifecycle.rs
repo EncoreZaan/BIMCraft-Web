@@ -314,7 +314,8 @@ fn quitting_releases_a_clean_background_central_tabs_grants_after_undo() {
 #[test]
 fn delayed_central_open_cannot_install_in_another_tab_with_the_same_model() {
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     let dir = tempfile::tempdir().unwrap();
     BorrowingReplica::create_at(dir.path(), "Owner", (*Session::new().model).clone()).unwrap();

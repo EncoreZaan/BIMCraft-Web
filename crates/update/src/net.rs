@@ -2,13 +2,17 @@
 //! rustls (Mozilla's root certificates built in), and nowhere else. A request goes only to an address [`hop_allowed`] says yes
 //! to, and a redirect is followed by hand, each hop under the same rule, so no reply can send the updater somewhere else.
 
-use std::io::{self, Write};
+use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io;
 use std::time::Duration;
 
+#[cfg(not(target_arch = "wasm32"))]
 use ureq::Agent;
-use ureq::http::Uri;
 
-use crate::{MAX_JSON, Net};
+use crate::Net;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::MAX_JSON;
 
 /// A release asset is one redirect from github.com to the CDN; a few more are allowed before giving up.
 const REDIRECTS: usize = 4;
@@ -30,7 +34,10 @@ enum Policy {
     Feed { allow_private: bool },
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct Ureq {
+    /// The HTTP client; in a browser there is none, and every request answers with an error.
+    #[cfg(not(target_arch = "wasm32"))]
     agent: Agent,
     /// In a test, the one address a request may go to (a server on this machine); none: what the policy allows.
     only: Option<String>,
@@ -44,6 +51,7 @@ impl Default for Ureq {
 }
 
 /// An agent that follows no redirect itself (that's done by hand, under [`hop_allowed`]) and gives up on a stalled connection.
+#[cfg(not(target_arch = "wasm32"))]
 fn agent(https_only: bool) -> Agent {
     Agent::config_builder()
         .https_only(https_only)
@@ -57,12 +65,18 @@ fn agent(https_only: bool) -> Agent {
 
 impl Ureq {
     pub fn new() -> Ureq {
-        Ureq { agent: agent(true), only: None, policy: Policy::Github }
+        Ureq {
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: agent(true),
+            only: None,
+            policy: Policy::Github,
+        }
     }
 
     /// A network for a plugin's update channel: any https host, to the machine's own addresses only when the user
     /// allowed local development. Connections take ten seconds and the whole request thirty.
     pub fn for_feed(allow_private: bool) -> Ureq {
+        #[cfg(not(target_arch = "wasm32"))]
         let agent = Agent::config_builder()
             .https_only(true)
             .max_redirects(0)
@@ -71,13 +85,23 @@ impl Ureq {
             .user_agent(format!("BIMCraft/{} (+https://github.com/IPedrax/BIMCraft)", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
-        Ureq { agent, only: None, policy: Policy::Feed { allow_private } }
+        Ureq {
+            #[cfg(not(target_arch = "wasm32"))]
+            agent,
+            only: None,
+            policy: Policy::Feed { allow_private },
+        }
     }
 
     /// For tests: talks plain HTTP to the server at `base` on this machine, and to nothing else.
     #[cfg(test)]
     pub(crate) fn loopback(base: &str) -> Ureq {
-        Ureq { agent: agent(false), only: Some(format!("{base}/")), policy: Policy::Github }
+        Ureq {
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: agent(false),
+            only: Some(format!("{base}/")),
+            policy: Policy::Github,
+        }
     }
 
     fn allowed(&self, url: &str) -> bool {
@@ -102,12 +126,12 @@ impl Ureq {
 /// where that host is GitHub's own, into this repository's releases (`..` and escapes are no way to leave them). The CDN's
 /// addresses are signed and new each time, so any path on its two hosts goes.
 pub fn hop_allowed(url: &str) -> bool {
-    let Ok(uri) = url.parse::<Uri>() else { return false };
-    let (Some(host), path) = (uri.authority(), uri.path().to_ascii_lowercase()) else { return false };
+    let Some((scheme, authority, _, raw_path)) = parse_url(url) else { return false };
+    let path = raw_path.to_ascii_lowercase();
     let repo = crate::REPO.to_ascii_lowercase();
     let ours = |start: String| path.starts_with(&start) && !path.contains("..") && !path.contains('%');
-    uri.scheme_str() == Some("https")
-        && match host.as_str().to_ascii_lowercase().as_str() {
+    scheme == "https"
+        && match authority.to_ascii_lowercase().as_str() {
             "github.com" => ours(format!("/{repo}/releases/download/")),
             "api.github.com" => ours(format!("/repos/{repo}/releases/")),
             "release-assets.githubusercontent.com" | "objects.githubusercontent.com" => true,
@@ -121,12 +145,11 @@ pub fn feed_hop_allowed(url: &str, allow_private: bool) -> bool {
     if !url.starts_with("https://") || url.contains([' ', '\t', '\n', '\r']) || url.contains('#') {
         return false;
     }
-    let Ok(uri) = url.parse::<Uri>() else { return false };
-    let (Some(host), _) = (uri.authority(), uri.path()) else { return false };
-    if host.as_str().contains('@') || host.host().is_empty() {
+    let Some((_, authority, host, _)) = parse_url(url) else { return false };
+    if authority.contains('@') || host.is_empty() {
         return false;
     }
-    let host = host.host().trim_matches(['[', ']']).to_ascii_lowercase();
+    let host = host.trim_matches(['[', ']']).to_ascii_lowercase();
     if host.contains('%') {
         // An IPv6 zone names an interface on this machine; it is no remote publisher's address.
         return false;
@@ -159,11 +182,43 @@ fn is_local(ip: &std::net::IpAddr) -> bool {
 
 /// `url` for a message: its host, not the signed query a CDN adds.
 pub fn host_of(url: &str) -> String {
-    url.parse::<Uri>().ok().and_then(|u| u.host().map(str::to_string)).unwrap_or_else(|| "the address".into())
+    parse_url(url).map(|(_, _, host, _)| host.to_string()).filter(|h| !h.is_empty()).unwrap_or_else(|| "the address".into())
 }
+
+/// An address taken apart as the rules below need it: scheme, authority (host, port and any login, as
+/// written), host alone (no port, no login, an IPv6 address without its brackets) and path. This is the
+/// little of `ureq::http::Uri` the rules used, written out so they hold in a browser too, where ureq
+/// itself is not built.
+fn parse_url(url: &str) -> Option<(&str, &str, &str, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme.is_empty() || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)) {
+        return None;
+    }
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    if authority.is_empty() {
+        return None;
+    }
+    let path = if tail.starts_with('/') { tail.split(['?', '#']).next().unwrap_or("") } else { "" };
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(v6) = hostport.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    Some((scheme, authority, host, path))
+}
+
 
 impl Net for Ureq {
     fn get(&self, url: &str, limit: u64, out: &mut dyn Write) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (limit, out);
+            return Err(format!("{}: updates are not fetched in a browser", host_of(url)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
         let budget = match self.policy {
             Policy::Github => {
                 if limit <= MAX_JSON {
@@ -205,6 +260,9 @@ impl Net for Ureq {
             return io::copy(&mut body, out).map(|_| ()).map_err(|e| format!("{host}: {e}"));
         }
         Err("too many redirects".into())
+        }
+        #[cfg(target_arch = "wasm32")]
+        unreachable!()
     }
 }
 

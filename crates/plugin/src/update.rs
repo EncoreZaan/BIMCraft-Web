@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use web_time::Instant;
 
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
@@ -847,7 +848,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 
 /// The date and time in UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 fn now() -> String {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let seconds = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let days = i64::try_from(seconds / 86_400).unwrap_or(0);
     let (year, month, day) = civil_from_days(days);
     let rest = seconds % 86_400;
@@ -871,7 +872,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 /// A fresh `.update-<id>-<random>` folder inside the plugin folder: its name can't be guessed, and it never
 /// reuses a folder that is already there.
 fn fresh_temp(parent: &Path, id: &str) -> Result<PathBuf, String> {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let nanos = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..16 {
         let folder = parent.join(format!("{TEMP_PREFIX}{id}-{:x}-{nanos:x}-{attempt}", std::process::id()));
         match std::fs::create_dir(&folder) {

@@ -954,7 +954,7 @@ fn a_60_m_square_floor_at_300_with_bridging_frames_in_well_under_a_second_or_two
     beam(&mut s, [-500.0, 20000.0], [60500.0, 20000.0], 0.0);
     beam(&mut s, [-500.0, 40000.0], [60500.0, 40000.0], 0.0);
     let id = floor(&mut s, &rect(0.0, 0.0, 60000.0, 60000.0), &[rect(10000.0, 10000.0, 12000.0, 13000.0)], Some(90.0));
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let f = crate::framing::floor::floor(&s.model, id).ok().flatten().expect("framed");
     let took = t.elapsed();
     eprintln!("60 m floor: {} members in {took:?}", f.members.len());
@@ -969,7 +969,7 @@ fn a_60_m_floor_on_a_beam_every_600_with_lap_and_bridging_frames_in_a_couple_of_
         beam(&mut s, [-500.0, k as f64 * 600.0], [60500.0, k as f64 * 600.0], 0.0);
     }
     let id = floor(&mut s, &rect(0.0, 0.0, 60000.0, 60000.0), &[rect(10000.0, 10000.0, 12000.0, 13000.0)], Some(90.0));
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let f = crate::framing::floor::floor(&s.model, id).ok().flatten().expect("framed");
     let took = t.elapsed();
     eprintln!("60 m floor on 99 beams: {} members in {took:?}", f.members.len());

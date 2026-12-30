@@ -331,7 +331,7 @@ fn facade(n: usize) -> (Session, usize) {
                 {"sketch": [{"centre": [75, "H / 2"], "radius": "R / 3"}], "from": -10, "to": "D + 10", "void": true}]}),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     let side = (n as f64).sqrt().ceil() as usize;
     // One placed by the command, the rest copies of it put straight in (the command checks the whole model each time).
     let first = s.execute("component", &json!({"family": "Panel", "at": [0, 0]})).unwrap_or_else(|e| panic!("{e}"));
@@ -368,7 +368,7 @@ fn zoomed_plan_bench() {
     let middle = (side / 2) as f64 * 1500.0;
     let view = |cx: f64| View { angle: 0.0, scale: 0.065, cx, cy: middle, width: 2000, height: 800 };
     let time = |what: &str, v: View| {
-        let (before, t) = (crate::component_geometry::fine_builds(), std::time::Instant::now());
+        let (before, t) = (crate::component_geometry::fine_builds(), web_time::Instant::now());
         let d = render::draw(&s.model, 100000, v);
         let built = crate::component_geometry::fine_builds() - before;
         eprintln!("Plan {what}: {:.2} s, {built} built finer, {} primitives", t.elapsed().as_secs_f64(), d.prims.len());
@@ -409,12 +409,12 @@ fn section_fineness_bench() {
             .unwrap_or_else(|e| panic!("{e}"))["id"]
             .as_u64()
             .unwrap_or_else(|| panic!("a section"));
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let work = render::SectionWork::new_deferred(&s.model);
         eprintln!("Elevation, the model's work: {:.1} ms, {}", t.elapsed().as_secs_f64() * 1000.0, memory());
         let fit = render::section_fit_with(&s.model, &work, id, 2000, 800);
         let time = |what: &str, v: View| {
-            let (before, t) = (cg(), std::time::Instant::now());
+            let (before, t) = (cg(), web_time::Instant::now());
             let (picture, d) = render::section_picture_and_over_with(&s.model, &work, id, v, v, &[]);
             eprintln!(
                 "Elevation, {what} ({:.3} px/mm): {:.1} ms, {} built, {} primitives{}, {}",

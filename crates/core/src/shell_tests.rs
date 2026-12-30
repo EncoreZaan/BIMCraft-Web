@@ -251,7 +251,7 @@ fn many_buildings_are_one_command_one_check_and_one_undo_step() {
     let ids: Vec<Id> = (0..100)
         .map(|i| mass(&mut s, &[[i * 12000, 0], [i * 12000 + 10000, 0], [i * 12000 + 10000, 6000], [i * 12000, 6000]], 6000))
         .collect();
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let r = run(&mut s, "building_shell", json!({"ids": ids, "shape": "gabled", "height": 2000}));
     assert_eq!(r["walls"], 400);
     assert_eq!(of(&s, "roof").len(), 100);

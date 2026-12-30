@@ -10,7 +10,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
-use std::io::{Read, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::index::{MAX_DEPTH, MAX_NODE_POINTS, MAX_NODES, NodePoints};
@@ -240,7 +240,7 @@ fn read_at(file: &File, at: u64, buf: &mut [u8]) -> Result<(), String> {
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let mut f = file;
+        let mut f = file.try_clone().map_err(broken)?;
         f.seek(SeekFrom::Start(at)).map_err(broken)?;
         f.read_exact(buf).map_err(broken)
     }

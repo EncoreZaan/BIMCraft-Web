@@ -230,7 +230,7 @@ fn save_family_as_from_the_browser_can_be_cancelled_and_reports_write_errors() {
     h.state_mut().ask_file(&ctx, rfd::AsyncFileDialog::new(), false, |_, _| {});
     h.step();
     assert!(h.state().dialog.is_some());
-    h.state_mut().dialog.as_mut().unwrap().started = std::time::Instant::now();
+    h.state_mut().dialog.as_mut().unwrap().started = web_time::Instant::now();
     open_family_menu(&mut h, "Box");
     press(&mut h, "Save Family As…");
     assert_eq!(crate::dialog::BEGUN.with(|b| b.borrow().len()), 1, "no second dialog was begun");

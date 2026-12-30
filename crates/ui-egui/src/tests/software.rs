@@ -108,9 +108,9 @@ fn on_the_processor_a_view_moved_shows_the_last_drawing_until_a_worker_makes_the
         ctx.run_ui(raw, |ui| app.show(ui)).textures_delta.clear();
     };
     let settled = |app: &mut BimApp, step: &mut dyn FnMut(&mut BimApp)| {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(30);
         while app.canvas.drawing.shown_drawing().map(|d| d.view) != app.canvas.current_view(level) {
-            assert!(std::time::Instant::now() < deadline, "the worker published nothing");
+            assert!(web_time::Instant::now() < deadline, "the worker published nothing");
             std::thread::sleep(std::time::Duration::from_millis(5));
             step(app);
         }

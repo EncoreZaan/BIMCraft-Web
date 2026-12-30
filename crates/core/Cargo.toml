@@ -15,6 +15,7 @@ default = ["laz"]
 laz = ["dep:laz"]
 
 [dependencies]
+web-time = { workspace = true }
 # Combining marks, which a word found whole ends after (`text/find.rs`): MIT OR Apache-2.0.
 unicode-general-category = "1"
 bimcraft-i18n = { workspace = true }
@@ -47,6 +48,12 @@ quick-xml = { version = "0.41", features = ["serialize"] }
 # Model by Code: a family form built by a script (`family/code.rs`). Rhai is pure Rust, MIT OR Apache-2.0, and caps what a
 # script may do (operations, call depth, nesting, the sizes of strings, arrays and maps); no clock, no modules, no files.
 rhai = { version = "1.27", default-features = false, features = ["std", "no_time", "no_module", "no_custom_syntax"] }
+
+# In a browser there is no operating system to ask for random numbers: getrandom reads the Web Crypto API
+# (`wasm_js`), and ring's own getrandom 0.2 needs its `js` feature for the same.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1.1.5", features = ["fs"] }

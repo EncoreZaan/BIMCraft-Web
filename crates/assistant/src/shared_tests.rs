@@ -68,9 +68,9 @@ fn chat() -> (Chat, Arc<Fake>) {
 }
 
 fn run(chat: &mut Chat, session: &mut Session) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let until = web_time::Instant::now() + std::time::Duration::from_secs(10);
     while chat.busy() {
-        assert!(std::time::Instant::now() < until, "the turn never ended");
+        assert!(web_time::Instant::now() < until, "the turn never ended");
         chat.poll(session, Access::Edit);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }

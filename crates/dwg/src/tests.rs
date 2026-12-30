@@ -141,7 +141,7 @@ fn real_drawings_where_a_folder_of_them_is_named() {
     files.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dwg")));
     files.sort();
     for path in files {
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let said = match read_file(&path, Limits::DEFAULT) {
             Ok(read) => match dxf::read(&read.dxf) {
                 Ok(d) => format!(

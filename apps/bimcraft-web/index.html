@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>BIMCraft — spike navigateur</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c0c0c; }
+  #bimcraft-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    touch-action: none; outline: none; display: block;
+  }
+  #loading {
+    position: fixed; inset: 0; display: flex; flex-direction: column; gap: 12px;
+    align-items: center; justify-content: center; color: #ddd;
+    font: 16px -apple-system, system-ui, sans-serif; text-align: center; padding: 24px;
+  }
+  #loading .spin {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 3px solid #444; border-top-color: #ddd; animation: turn 0.9s linear infinite;
+  }
+  @keyframes turn { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="loading"><div class="spin"></div><div>Chargement de BIMCraft…</div></div>
+<canvas id="bimcraft-canvas"></canvas>
+<script type="module">
+  import init from "./bimcraft_web.js";
+  const loading = document.getElementById("loading");
+  try {
+    await init();
+    // The canvas paints over the spinner once the first frame lands; remove it after a grace delay.
+    setTimeout(() => loading.remove(), 4000);
+  } catch (e) {
+    loading.innerHTML = "BIMCraft n'a pas démarré : " + e;
+    console.error(e);
+  }
+</script>
+</body>
+</html>

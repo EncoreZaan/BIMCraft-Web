@@ -1434,7 +1434,7 @@ fn a_replace_leaves_the_texts_in_groups_and_says_how_many() {
 
 #[test]
 fn marks_that_begin_no_element_are_read_once() {
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     for html in ["<".repeat(300_000), "< ".repeat(200_000)] {
         assert!(crate::text::paste::from_html(&html).unwrap().text.starts_with('<'));
     }

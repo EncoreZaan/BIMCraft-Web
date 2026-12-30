@@ -3,7 +3,8 @@
 //! folder for its pictures.
 
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 fn env(k: &str, d: usize) -> usize {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)

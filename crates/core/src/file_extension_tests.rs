@@ -17,14 +17,14 @@ fn dir() -> PathBuf {
 
 fn found(worker: &mut Worker, project: Option<PathBuf>) -> Vec<Backup> {
     worker.discover(project, 1).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = web_time::Instant::now() + Duration::from_secs(10);
     loop {
         match worker.poll() {
             Some(Notice::Discovered { result, .. }) => return result.unwrap(),
             Some(other) => panic!("{other:?}"),
             None => {}
         }
-        assert!(std::time::Instant::now() < deadline, "worker did not reply");
+        assert!(web_time::Instant::now() < deadline, "worker did not reply");
         std::thread::sleep(Duration::from_millis(1));
     }
 }

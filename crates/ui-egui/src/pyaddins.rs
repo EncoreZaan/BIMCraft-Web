@@ -497,6 +497,8 @@ impl BimApp {
                 if open {
                     self.open_scripts_folder();
                 }
+                // No folder to pick in a browser (and no synchronous dialog there): the button does nothing.
+                #[cfg(not(target_arch = "wasm32"))]
                 if change && let Some(dir) = rfd::FileDialog::new().set_title(t("Scripts folder")).pick_folder() {
                     self.set_scripts_folder(Some(dir));
                 }

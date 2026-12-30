@@ -4,7 +4,8 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use serde_json::{Value, json};
 
@@ -158,7 +159,7 @@ fn the_handshake_is_noise_nnpsk0_as_the_published_vectors_say() {
 
 #[test]
 fn a_wrong_code_a_tampered_frame_and_a_replayed_one_are_refused() {
-    let rng = ring::rand::SystemRandom::new();
+    let rng = crate::rand::SysRand;
     let (a, b) = (Code::new().unwrap(), Code::new().unwrap());
     let (_, msg1) = noise::initiate(&a.psk(), b"p", b"", &rng).unwrap();
     assert!(noise::respond(&b.psk(), b"p", &msg1, b"", &rng).is_err(), "another code");
@@ -287,7 +288,7 @@ fn a_big_message_goes_deflated_and_a_bomb_is_refused() {
 
 #[test]
 fn a_message_longer_than_a_frame_goes_in_parts_which_only_a_guest_reads() {
-    let rng = ring::rand::SystemRandom::new();
+    let rng = crate::rand::SysRand;
     let code = Code::new().unwrap();
     let (i, msg1) = noise::initiate(&code.psk(), b"p", b"", &rng).unwrap();
     let (_, msg2, r) = noise::respond(&code.psk(), b"p", &msg1, b"", &rng).unwrap();
@@ -390,7 +391,7 @@ fn a_host_that_closes_says_so_and_one_that_vanishes_is_noticed() {
     let silent = std::thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
         let msg1 = wire::read_raw(&mut s).unwrap();
-        let (_, msg2, mut t) = noise::respond(&psk, noise::PROLOGUE, &msg1, b"", &ring::rand::SystemRandom::new()).unwrap();
+        let (_, msg2, mut t) = noise::respond(&psk, noise::PROLOGUE, &msg1, b"", &crate::rand::SysRand).unwrap();
         wire::write_raw(&mut s, &msg2).unwrap();
         let _hello = wire::read_frame(&mut s, &mut t.recv).unwrap();
         wire::write_frame(&mut s, &mut t.send, &json!({"op": "welcome"})).unwrap();
@@ -404,7 +405,7 @@ fn a_host_that_closes_says_so_and_one_that_vanishes_is_noticed() {
 /// A guest of our own making: the handshake and the hello, then whatever the test sends.
 fn raw_guest(host: &Host) -> (TcpStream, noise::Transport) {
     let mut s = TcpStream::connect(at(host)).unwrap();
-    let (i, msg1) = noise::initiate(&host.code().psk(), noise::PROLOGUE, b"", &ring::rand::SystemRandom::new()).unwrap();
+    let (i, msg1) = noise::initiate(&host.code().psk(), noise::PROLOGUE, b"", &crate::rand::SysRand).unwrap();
     wire::write_raw(&mut s, &msg1).unwrap();
     let msg2 = wire::read_raw(&mut s).unwrap();
     let (_, mut t) = i.finish(&msg2).unwrap();
@@ -484,7 +485,7 @@ fn a_hello_is_read_strictly_and_its_name_made_safe() {
     let _bo = joining.join().unwrap().unwrap();
     for first in [json!({"op": "execute"}), json!({"op": "hello", "version": VERSION, "name": ""})] {
         let mut s = TcpStream::connect(at(&host)).unwrap();
-        let (i, msg1) = noise::initiate(&host.code().psk(), noise::PROLOGUE, b"", &ring::rand::SystemRandom::new()).unwrap();
+        let (i, msg1) = noise::initiate(&host.code().psk(), noise::PROLOGUE, b"", &crate::rand::SysRand).unwrap();
         wire::write_raw(&mut s, &msg1).unwrap();
         let (_, mut t) = i.finish(&wire::read_raw(&mut s).unwrap()).unwrap();
         wire::write_frame(&mut s, &mut t.send, &first).unwrap();
@@ -605,7 +606,7 @@ fn a_guest_without_the_code_knocks_both_see_the_same_digits_and_the_host_lets_it
 fn a_guest_that_reveals_another_nonce_than_it_committed_to_is_turned_away() {
     let host = host();
     let mut s = TcpStream::connect(at(&host)).unwrap();
-    let (i, msg1) = noise::initiate(&crate::knock::psk(), noise::PROLOGUE, b"", &ring::rand::SystemRandom::new()).unwrap();
+    let (i, msg1) = noise::initiate(&crate::knock::psk(), noise::PROLOGUE, b"", &crate::rand::SysRand).unwrap();
     wire::write_raw(&mut s, &msg1).unwrap();
     let msg2 = wire::read_raw(&mut s).unwrap();
     let (_, mut t) = i.finish(&msg2).unwrap();
@@ -664,7 +665,7 @@ fn what_is_live_goes_past_a_big_message_in_the_background() {
     let mut mine = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     mine.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let (theirs, _) = listener.accept().unwrap();
-    let (rng, psk) = (ring::rand::SystemRandom::new(), [7u8; 32]);
+    let (rng, psk) = (crate::rand::SysRand, [7u8; 32]);
     let (initiator, msg1) = noise::initiate(&psk, noise::PROLOGUE, b"", &rng).unwrap();
     let (_, msg2, host_side) = noise::respond(&psk, noise::PROLOGUE, &msg1, b"", &rng).unwrap();
     let (_, mut guest_side) = initiator.finish(&msg2).unwrap();
@@ -700,7 +701,7 @@ fn a_guest_that_cant_read_the_host_says_why_not_only_that_the_line_closed() {
     let bent = std::thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
         let msg1 = wire::read_raw(&mut s).unwrap();
-        let (_, msg2, mut t) = noise::respond(&psk, noise::PROLOGUE, &msg1, b"", &ring::rand::SystemRandom::new()).unwrap();
+        let (_, msg2, mut t) = noise::respond(&psk, noise::PROLOGUE, &msg1, b"", &crate::rand::SysRand).unwrap();
         wire::write_raw(&mut s, &msg2).unwrap();
         let _hello = wire::read_frame(&mut s, &mut t.recv).unwrap();
         let mut plain = vec![wire::BG_PART];

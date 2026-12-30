@@ -141,6 +141,13 @@ impl Loaded {
 }
 
 /// The picture on the system clipboard, if it holds one.
+#[cfg(target_arch = "wasm32")]
+fn on_clipboard() -> Option<Arc<ColorImage>> {
+    // A browser's clipboard picture is the paste event's, not a system clipboard to poll.
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn on_clipboard() -> Option<Arc<ColorImage>> {
     let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
     let size = [image.width, image.height];

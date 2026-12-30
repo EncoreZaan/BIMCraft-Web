@@ -721,7 +721,7 @@ fn the_association_check_grows_with_the_choices_not_their_square() {
         let mut s = with_types(n);
         let seconds = (0..3)
             .map(|i| {
-                let t = std::time::Instant::now();
+                let t = web_time::Instant::now();
                 run(
                     &mut s,
                     "family",

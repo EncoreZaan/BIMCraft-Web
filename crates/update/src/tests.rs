@@ -1202,7 +1202,7 @@ fn while_it_installs_nothing_else_changes_the_update_or_takes_its_folder() {
     u.install(None);
     assert!(matches!(u.state(), State::Installing { .. }), "{:?}", u.state());
     // Everything the window offers is a click away, and none of it may touch an update that's being put in.
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+    let old = web_time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
     std::fs::File::open(file.parent().unwrap()).unwrap().set_modified(old).unwrap();
     let before = net.asked().len();
     u.check_now();
@@ -1267,7 +1267,7 @@ fn a_ready_update_keeps_its_folder_however_long_the_banner_has_been_up() {
     u.poll();
     let State::Ready { file, .. } = u.state().clone() else { panic!("not ready: {:?}", u.state()) };
     let folder = file.parent().unwrap().to_path_buf();
-    let three_days = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+    let three_days = web_time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
     std::fs::File::open(&folder).unwrap().set_modified(three_days).unwrap();
     u.check_now();
     u.poll();
@@ -1599,7 +1599,8 @@ fn a_new_build_has_to_say_its_name_and_exactly_the_version() {
 #[cfg(unix)]
 mod exec {
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     use crate::exec::run;
 
@@ -1885,7 +1886,7 @@ mod appimage {
         let r = rig("bimcraft 0.5.0", 0);
         std::fs::write(&r.new, "#!/bin/sh\nsleep 30\n").unwrap();
         let old_bytes = std::fs::read(&r.target).unwrap();
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let e = appimage::replace_within(&r.new, &r.target, "0.5.0", None, Duration::from_millis(400)).unwrap_err();
         assert!(e.contains("took longer"), "{e}");
         assert!(start.elapsed() < Duration::from_secs(10));
@@ -2097,7 +2098,7 @@ mod macos {
         let r = rig("bimcraft 0.5.0", 0, 0, 0);
         script(r.tools.hdiutil.parent().unwrap(), "hdiutil", "sleep 30");
         let work = work(&r);
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let e = macos::replace_with(&r.dmg, &r.installed, &work, "0.5.0", None, &r.tools, Duration::from_millis(400)).unwrap_err();
         assert!(e.contains("took longer"), "{e}");
         assert!(start.elapsed() < Duration::from_secs(10));

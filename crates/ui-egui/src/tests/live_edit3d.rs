@@ -151,7 +151,7 @@ fn an_edit_on_the_card_is_a_patch_over_the_mesh_kept_until_editing_pauses() {
     assert!(Arc::ptr_eq(&mesh_now(&h), &first), "still the mesh first made");
     assert!(!h.state().orbit.patched.as_ref().is_some_and(|p| Arc::ptr_eq(p, &patched)), "a patch of its own");
     // Editing pauses: the scene made whole, the patch let go, once the patch is big (a wall and its joins are, over a box).
-    h.state_mut().orbit.patched_at = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5));
+    h.state_mut().orbit.patched_at = web_time::Instant::now().checked_sub(std::time::Duration::from_secs(5));
     h.run_steps(4);
     assert!(h.state().orbit.patched.is_none(), "made whole");
     assert!(!Arc::ptr_eq(&mesh_now(&h), &first), "a mesh of the model now");
@@ -192,7 +192,7 @@ fn a_small_patch_is_kept_however_long_editing_pauses_and_a_big_one_made_whole() 
     h.state_mut().card = crate::gpu::Card::with(gpu);
     press(&mut h, "Default 3D View");
     let first = mesh_now(&h);
-    let pause = || std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
+    let pause = || web_time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
     // One column moved: a patch, kept after a long pause, over the mesh first made.
     h.state_mut().run("move", json!({"ids": [columns[0]], "by": [0, 300]}));
     h.run_steps(3);
@@ -259,7 +259,7 @@ fn the_3d_view_opened_again_over_a_scene_already_made_comes_up() {
     // As the app runs: on the worker, not where it is asked for.
     h.state_mut().orbit.in_background = true;
     h.state_mut().open_3d(None);
-    let since = std::time::Instant::now();
+    let since = web_time::Instant::now();
     h.run_steps(2);
     while h.state().orbit.camera.is_none() && since.elapsed() < std::time::Duration::from_secs(20) {
         std::thread::sleep(std::time::Duration::from_millis(5));

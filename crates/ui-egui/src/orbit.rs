@@ -719,7 +719,7 @@ pub struct Orbit {
     /// The shadow map the card draws the view's shadows from, as the worker made it with the scene or the patch.
     pub(crate) shadow: Option<Arc<ShadowMap>>,
     base: Option<(Arc<Model>, Arc<Scene>)>,
-    pub(crate) patched_at: Option<std::time::Instant>,
+    pub(crate) patched_at: Option<web_time::Instant>,
     /// The model the scene is being made whole for, under a patch.
     compacting: Option<Arc<Model>>,
     /// A scene and mesh made for the card while another mesh is drawn there: held until the card has it beside that one
@@ -778,7 +778,7 @@ pub struct Orbit {
     pub(crate) hot_grip: Option<usize>,
     /// What the view is showing while its scene or mesh is made, and since when it has been waiting.
     pub(crate) waiting: Option<Waiting>,
-    pub(crate) waiting_since: Option<std::time::Instant>,
+    pub(crate) waiting_since: Option<web_time::Instant>,
     /// Holds a scene being made back, for a test to see the view wait.
     pub(crate) hold_build: bool,
     /// Whether a scene is made on the worker; where it is asked for in the tests, but for one of the worker.
@@ -1483,7 +1483,7 @@ impl Orbit {
     /// flicker, then faded with `words` over it. With none yet, or with something wrong (`now`), the words at once.
     pub(crate) fn wait(&mut self, ctx: &egui::Context, p: &egui::Painter, card: &crate::gpu::Card, rect: Rect, words: &str, now: bool) {
         p.rect_filled(rect, 0.0, color(render::PAPER));
-        let since = *self.waiting_since.get_or_insert_with(std::time::Instant::now);
+        let since = *self.waiting_since.get_or_insert_with(web_time::Instant::now);
         let picture = match self.picture_size {
             Some(size) if self.on_card => card.gpu.as_ref().and_then(|g| g.texture()).map(|id| (id, size)),
             Some(size) => self.texture.as_ref().map(|t| (t.id(), size)),
@@ -1885,7 +1885,7 @@ impl Orbit {
         };
         // An edit's patch over the scene and mesh kept, or the scene made (whole or brought up to date), which lets a patch go.
         if done.patched.is_some() {
-            self.patched_at = Some(std::time::Instant::now());
+            self.patched_at = Some(web_time::Instant::now());
             self.picker = None;
             self.shown = None;
         } else {
@@ -4843,7 +4843,8 @@ mod edits {
 mod worker_measurements {
     use super::*;
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     #[test]
     #[ignore]

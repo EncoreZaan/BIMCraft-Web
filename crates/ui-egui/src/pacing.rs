@@ -19,7 +19,8 @@
 //! after a click. The user's limit (Settings > Performance, [`Limit`]) and the monitor's refresh still hold on input frames.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use eframe::egui_wgpu::SurfaceConfig;
 use eframe::wgpu::{Backend, DeviceType, PresentMode};

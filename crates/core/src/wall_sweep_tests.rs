@@ -957,7 +957,7 @@ fn a_sweep_its_lowered_wall_no_longer_builds_leaves_its_neighbours_end_free() {
 #[test]
 #[ignore]
 fn sweep_scene_timing() {
-    use std::time::Instant;
+    use web_time::Instant;
     for swept in [false, true] {
         let mut s = Session::new();
         band(&mut s);

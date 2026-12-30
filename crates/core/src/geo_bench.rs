@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
-use std::time::Instant;
+use web_time::Instant;
 
 use rayon::prelude::*;
 use serde_json::{Value, json};

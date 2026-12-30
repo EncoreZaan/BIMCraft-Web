@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use web_time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -301,12 +301,12 @@ pub fn run(model: &Arc<Model>, registry: &Registry, name: &str, root: &Path, ctx
         // The job counts its own steps: here they are steps of the whole set.
         let progress = |at: usize, _: usize, what: &str| (ctx.progress)(done + at.min(steps), total, what);
         let inner = Ctx { cancelled: ctx.cancelled, progress: &progress };
-        let started_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        let started_ms = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let start = Instant::now();
         match export::run(model, registry, &job, &inner) {
             Ok(r) => {
                 if !r.cancelled && r.failed.is_empty() {
-                    let ended_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(started_ms, |d| d.as_millis() as u64);
+                    let ended_ms = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(started_ms, |d| d.as_millis() as u64);
                     report.published.push(TimedEntry {
                         folder: p.folder.clone(),
                         print_set: p.print_set.clone(),

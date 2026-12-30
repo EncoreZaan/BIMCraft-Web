@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+web-time = { workspace = true }
 # What a session is: the model, its commands and Co-Work's deltas (`live.rs`). The core never depends on this crate.
 bimcraft-core = { workspace = true }
 serde_json = { workspace = true }
@@ -23,3 +24,7 @@ flate2 = { workspace = true }
 # A picture no packing makes small, written to a folder of the test's, for a change heavy enough to go in the background.
 tempfile = { workspace = true }
 tiny-skia = { workspace = true }
+
+# ring has no system randomness on wasm32-unknown-unknown: the browser's Web Crypto API fills instead (`rand.rs`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }

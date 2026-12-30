@@ -12842,7 +12842,7 @@ impl BimApp {
             let waited = pacer.slept.0.as_secs_f32();
             pacer.took(std::time::Duration::from_secs_f32((cpu - waited).max(0.0)));
         }
-        let now = std::time::Instant::now();
+        let now = web_time::Instant::now();
         let monitor = if pacer.monitor { pacer.every(now, || host.refresh_millihertz()) } else { std::time::Duration::ZERO };
         let every = pacer.every_for(monitor, input);
         let wait = pacer.wait(now, every);
@@ -12869,7 +12869,15 @@ pub trait Host {
 
 impl Host for eframe::Frame {
     fn refresh_millihertz(&self) -> Option<u32> {
-        self.winit_window()?.current_monitor()?.refresh_rate_millihertz()
+        // A browser tab has no winit window to ask; requestAnimationFrame paces the frames.
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.winit_window()?.current_monitor()?.refresh_rate_millihertz()
+        }
     }
 
     fn cpu_usage(&self) -> Option<f32> {

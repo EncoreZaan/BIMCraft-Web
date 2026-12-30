@@ -498,17 +498,17 @@ fn times_of_arrayed_shared_bars() {
                 family["arrays"] = (0..arrays).map(|k| json!({"group": g(k), "count": items, "to": [100, 0]})).collect();
             }
             run(&mut s, "family", family);
-            let time = std::time::Instant::now();
+            let time = web_time::Instant::now();
             let mut last = json!(null);
             for k in 0..100 {
                 last = run(&mut s, "component", json!({"family": "Sash", "type": "T", "at": [(k % 10) * 3000, (k / 10) * 3000]}))["id"]
                     .clone();
             }
             let placed = time.elapsed();
-            let time = std::time::Instant::now();
+            let time = web_time::Instant::now();
             run(&mut s, "move", json!({"ids": [last], "by": [10, 0]}));
             let moved = time.elapsed();
-            let time = std::time::Instant::now();
+            let time = web_time::Instant::now();
             let r = run(&mut s, "schedule", json!({"name": "Bars", "category": "component", "fields": ["Family", "Type", "Count"]}));
             assert!(r["rows"].as_array().is_some_and(|x| !x.is_empty()));
             println!("{arrays} x {items} arrayed {arrayed}: place 100 {placed:?}, move one {moved:?}, schedule {:?}", time.elapsed());

@@ -981,7 +981,7 @@ mod tests {
         for i in 0..200 {
             text.push_str(&format!("| Category {i} | {i} | {} % |\n", i % 100));
         }
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let document = parse(&text).unwrap();
         let elapsed = started.elapsed();
         assert!(document.blocks.len() >= 3);

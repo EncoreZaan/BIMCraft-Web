@@ -946,9 +946,17 @@ impl Grip {
 /// A grip painted at `at`.
 /// The system clipboard's text, or with `html` what a word processor put there beside it, its lists and lettering.
 pub(crate) fn system_clipboard(html: bool) -> Option<String> {
-    let mut c = arboard::Clipboard::new().ok()?;
-    let read = if html { c.get().html() } else { c.get_text() };
-    read.ok().filter(|s| !s.trim().is_empty())
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = html;
+        None
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut c = arboard::Clipboard::new().ok()?;
+        let read = if html { c.get().html() } else { c.get_text() };
+        read.ok().filter(|s| !s.trim().is_empty())
+    }
 }
 
 /// Text `s` pasted, as the `html` that came with it sets it where that says the same, else as its own numbers do.

@@ -12,7 +12,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ring::digest::{Context, SHA256};
 pub use semver::Version;
@@ -347,7 +346,7 @@ fn fetch(net: &dyn Net, installer: &Installer, folder: &Path, progress: &mut dyn
 
 /// A folder made new under `parent`, never one that was there: its name can be guessed, and then it would be somebody else's.
 fn fresh_folder(parent: &Path) -> Result<PathBuf, String> {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let nanos = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..16 {
         let folder = parent.join(format!("{}{:x}-{nanos:x}-{attempt}", install::FOLDER_PREFIX, std::process::id()));
         match fs::create_dir(&folder) {

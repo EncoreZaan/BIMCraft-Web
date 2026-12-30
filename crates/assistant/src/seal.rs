@@ -20,6 +20,7 @@ use std::num::NonZeroU32;
 
 use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::pbkdf2;
+#[cfg(not(target_arch = "wasm32"))]
 use ring::rand::{SecureRandom, SystemRandom};
 
 use crate::{KEY_MAX, key_ok};
@@ -120,8 +121,13 @@ fn seal_as(kind: Kind, secret: &str, key: &str, salt: &[u8], nonce: &[u8], itera
 
 /// A salt and a nonce from the system's random numbers.
 fn random() -> Result<([u8; SALT], [u8; NONCE]), String> {
-    let (rng, mut salt, mut nonce) = (SystemRandom::new(), [0u8; SALT], [0u8; NONCE]);
-    rng.fill(&mut salt).and_then(|()| rng.fill(&mut nonce)).map_err(|_| "the system has no random numbers".to_string())?;
+    let (mut salt, mut nonce) = ([0u8; SALT], [0u8; NONCE]);
+    // ring has no system randomness on wasm32-unknown-unknown: the browser's Web Crypto API fills instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    let filled = SystemRandom::new().fill(&mut salt).and_then(|()| SystemRandom::new().fill(&mut nonce)).map_err(|_| ());
+    #[cfg(target_arch = "wasm32")]
+    let filled = getrandom::fill(&mut salt).and_then(|()| getrandom::fill(&mut nonce)).map_err(|_| ());
+    filled.map_err(|_| "the system has no random numbers".to_string())?;
     Ok((salt, nonce))
 }
 

@@ -523,10 +523,10 @@ fn marks_cost_per_bar_at_two_sizes() {
                 json!({"points": [[50, 0, -400], [5950, 0, -400]], "diameter": 16, "host": host, "count": 1000, "step": [0, 0.1, 0]});
             run(&mut s, "rebar", spec);
         }
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let r = run(&mut s, "steel_list", json!({}));
         let list = started.elapsed();
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         run(&mut s, "schedule", json!({"template": "steel_list", "name": "Timing"}));
         let schedule = started.elapsed();
         let n = u32::try_from(r["totals"]["bars"].as_u64().unwrap_or(1).max(1)).unwrap_or(1);

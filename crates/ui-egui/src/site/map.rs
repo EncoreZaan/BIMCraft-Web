@@ -10,7 +10,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::geo::places::{self, EXAMPLES, Found, Object, parse_place};
 use bimcraft_core::geo::{Bbox, Fetcher, MAX_FETCH_AREA_KM2, Tile};

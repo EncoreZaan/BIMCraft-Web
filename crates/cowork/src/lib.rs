@@ -24,6 +24,7 @@ mod host;
 mod knock;
 pub mod live;
 mod noise;
+mod rand;
 mod wire;
 
 #[cfg(test)]

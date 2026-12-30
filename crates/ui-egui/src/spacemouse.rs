@@ -25,7 +25,8 @@ mod spnav;
 
 use std::io::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::view3d::Camera;
 
@@ -205,7 +206,8 @@ impl SpaceMouse {
 #[cfg(windows)]
 mod hid {
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     use hidapi::{HidApi, HidDevice};
 

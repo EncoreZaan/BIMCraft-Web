@@ -7,7 +7,8 @@ use bimcraft_i18n::msg;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
+use web_time::Instant;
 
 use bimcraft_core::model::Model;
 use bimcraft_core::view3d::{AZIMUTH, ELEVATION, Scene};
@@ -142,7 +143,10 @@ fn back(ui: &mut Ui) -> Response {
 
 /// How long ago `when` was, in words.
 fn ago(when: SystemTime) -> String {
-    let secs = SystemTime::now().duration_since(when).unwrap_or(Duration::ZERO).as_secs();
+    // `when` is a file's time (std), now is the clock a browser has too (web_time): both as epoch seconds.
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let then = when.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let secs = now.saturating_sub(then);
     let (minutes, hours, days) = (secs / 60, secs / 3600, secs / 86_400);
     match () {
         _ if minutes < 1 => t("Just now").to_string(),

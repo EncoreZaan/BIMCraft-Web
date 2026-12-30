@@ -6,7 +6,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 /// How long a launcher has to fail before it is taken to have worked.
 const SETTLE: Duration = Duration::from_secs(3);

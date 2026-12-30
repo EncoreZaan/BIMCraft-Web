@@ -143,7 +143,7 @@ version = "0.31.14"
 optional = true
 default-features = false
 
-[target.'cfg(not(target_os = "android"))'.dependencies.arboard]
+[target.'cfg(not(any(target_os = "android", target_arch = "wasm32")))'.dependencies.arboard]
 version = "3.7"
 features = ["image-data"]
 optional = true

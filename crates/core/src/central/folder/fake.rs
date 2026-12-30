@@ -517,7 +517,8 @@ fn fake_share_recovers_a_published_batch_after_an_unknown_outcome() {
 
 #[test]
 fn fake_share_rechecks_a_break_that_raced_a_new_grant() {
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
     let (model, walls) = project();
     let guid = model.guid(walls[0]);
     let share = FakeShare::default();
@@ -545,7 +546,8 @@ fn fake_share_rechecks_a_break_that_raced_a_new_grant() {
 
 #[test]
 fn fake_share_starts_grace_when_the_first_heartbeat_read_completes() {
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
     let (model, walls) = project();
     let guid = model.guid(walls[0]);
     let share = FakeShare::default();
@@ -679,7 +681,8 @@ fn fake_share_rechecks_edit_borrow_after_a_competing_edit() {
 #[test]
 fn fake_share_rechecks_borrowed_submit_after_a_competing_break() {
     use crate::central::MadeIn;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use web_time::Instant;
 
     for retry_unknown in [false, true] {
         let (model, [wall, _, _]) = project();

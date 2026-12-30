@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+web-time = { workspace = true }
 bimcraft-i18n = { workspace = true }
 bimcraft-core = { workspace = true }
 bimcraft-plugin = { workspace = true }
@@ -26,7 +27,6 @@ egui = { workspace = true }
 resvg = { version = "0.45.1", default-features = false }
 eframe = { workspace = true }
 egui-winit = { workspace = true }
-arboard = { workspace = true }
 softbuffer = { workspace = true }
 pollster = "1"
 rayon = { workspace = true }
@@ -37,6 +37,11 @@ sys-locale = { workspace = true }
 # The 3D mouse (`spacemouse.rs`), read from its HID reports through hidapi's own Windows backend: pure Rust, MIT.
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
+# The system clipboard's picture and rich text, read beside egui's own text clipboard. arboard has no
+# wasm32 platform: in a browser the clipboard is the page's, and egui reads its text through the paste event.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arboard = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

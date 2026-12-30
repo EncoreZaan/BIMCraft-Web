@@ -8,13 +8,14 @@
 //! at the frame's end, where [`BimApp::start_dialogs`] has the frame. A dialog that never answers is let go after
 //! [`DIALOG_TIMEOUT`], so the next ask works again instead of being ignored forever.
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 use std::future::Future;
 use std::path::PathBuf;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 use std::pin::Pin;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use egui::Context;
 
@@ -53,6 +54,13 @@ pub(crate) enum Ask {
 impl Ask {
     /// The dialog with the window as its parent, where the platform can take one.
     fn with_parent(self, frame: &eframe::Frame) -> Self {
+        // A browser tab is the parent already; rfd's web dialog takes no window handle.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = frame;
+            return self;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         match self {
             Ask::File { dialog, save } => Ask::File { dialog: dialog.set_parent(frame), save },
             Ask::Files(dialog) => Ask::Files(dialog.set_parent(frame)),
@@ -61,7 +69,7 @@ impl Ask {
     }
 
     /// The future that opens the dialog and waits for its answer.
-    #[cfg(not(test))]
+    #[cfg(all(not(test), not(target_arch = "wasm32")))]
     fn future(self) -> Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>> {
         match self {
             Ask::File { dialog, save } => {
@@ -210,7 +218,16 @@ impl BimApp {
 /// Waits for `ask`'s answer on a thread of its own and sends it on `tx`. Its future is made here, on the window's
 /// thread: on macOS that is where the dialog is begun (its sheet opens at once and does not block), and only waiting for it
 /// is done on the thread.
-#[cfg(not(test))]
+/// In a browser a picked file is bytes, not a path, and everything past this dialog opens paths:
+/// the ask is answered as cancelled until the core can open bytes. Said in the log, not hidden.
+#[cfg(all(not(test), target_arch = "wasm32"))]
+fn wait(_ctx: &Context, ask: Ask, tx: Sender<Option<Vec<PathBuf>>>) {
+    drop(ask);
+    log::warn!("file dialogs do not open files in a browser yet");
+    let _ = tx.send(None);
+}
+
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 fn wait(ctx: &Context, ask: Ask, tx: Sender<Option<Vec<PathBuf>>>) {
     let future = ask.future();
     let ctx = ctx.clone();

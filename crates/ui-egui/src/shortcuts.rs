@@ -2309,6 +2309,12 @@ pub fn serialize_shortcuts(shortcuts: &Shortcuts, mode: ExportMode) -> String {
 
 /// Opens a file with whatever the system has associated with its kind: MarkText for `.md`, the
 /// editor for `.txt`. A browser would show a local file poorly, so `ctx.open_url` is not used here.
+#[cfg(target_arch = "wasm32")]
+fn open_path(path: &Path) -> Result<(), String> {
+    Err(format!("{} cannot be opened from a browser", path.display()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn open_path(path: &Path) -> Result<(), String> {
     use std::process::Command;
     #[cfg(target_os = "windows")]
@@ -2370,7 +2376,7 @@ pub fn markdown(shortcuts: &Shortcuts, options: &MarkdownOptions) -> String {
     ));
     text.push('\n');
     if options.include_date {
-        let date = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let date = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         text.push_str(&format!("{}: {} (Unix time)\n", localized(lang, "Generated"), date));
     }
     text.push_str("\n## ");

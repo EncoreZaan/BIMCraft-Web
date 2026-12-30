@@ -416,7 +416,7 @@ fn an_overlay_draws_its_kept_pattern_lines_as_it_first_did_and_another_pictures_
 #[test]
 #[ignore = "times a patterned elevation, by hand"]
 fn a_patterned_elevation_timed() {
-    use std::time::Instant;
+    use web_time::Instant;
     let mut s = Session::new();
     let path = std::env::var("BIMCRAFT_TIMING").unwrap();
     s.execute("open", &json!({"path": path})).unwrap();

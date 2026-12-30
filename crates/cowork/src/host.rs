@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use serde_json::{Value, json};
 
@@ -417,7 +418,7 @@ fn serve(mut s: TcpStream, shared: &Shared, joined: &mut Option<u32>) -> io::Res
     s.set_read_timeout(Some(timing.handshake))?;
     s.set_write_timeout(Some(timing.handshake))?;
     let msg1 = wire::read_raw(&mut s)?;
-    let rng = ring::rand::SystemRandom::new();
+    let rng = crate::rand::SysRand;
     // The code, or a knock under the key everyone knows (while the host takes them); anything else is a wrong code.
     let (msg2, mut t, knocked) = match noise::respond(&shared.code.psk(), PROLOGUE, &msg1, b"", &rng) {
         Ok((_, msg2, t)) => (msg2, t, false),

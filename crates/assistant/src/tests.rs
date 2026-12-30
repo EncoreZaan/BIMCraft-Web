@@ -4,7 +4,8 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use web_time::Instant;
 
 use bimcraft_core::bridge::Access;
 use bimcraft_core::engine::Session;
@@ -774,7 +775,7 @@ fn what_is_not_a_sealed_key_is_refused_quickly_and_never_panics() {
     let (salt, nonce, text) = (parts[2], parts[3], parts[4]);
     let huge = format!("bc1:4294967295:{salt}:{nonce}:{text}");
     let zero = format!("bc1:0:{salt}:{nonce}:{text}");
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     for bad in [
         "",
         "bc1",
@@ -880,7 +881,7 @@ fn a_key_under_a_passphrase_that_was_changed_is_refused_and_a_bad_text_never_pan
     // A text of the format's name that is not that format's, or any other, is refused before anything is derived.
     let (salt, nonce, text) = (parts[2], parts[3], parts[4]);
     let huge = format!("bc2:4294967295:{salt}:{nonce}:{text}");
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     for bad in [
         "bc2",
         "bc2:::::",

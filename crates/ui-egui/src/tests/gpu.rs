@@ -221,7 +221,7 @@ fn a_view_being_made_keeps_the_last_picture_quietly_then_faded_with_its_bar_and_
     assert_eq!(Waiting::after(moment, false, false), Waiting::Bare, "with no picture, the words at once");
     assert!(h.query_by_label("Zoom to Fit").is_some(), "its bar stays");
     // Longer: faded, and it says so.
-    h.state_mut().orbit.waiting_since = std::time::Instant::now().checked_sub(long);
+    h.state_mut().orbit.waiting_since = web_time::Instant::now().checked_sub(long);
     h.run();
     assert_eq!(h.state().orbit.waiting, Some(Waiting::Faded));
     assert!(h.query_by_label("Zoom to Fit").is_some());
