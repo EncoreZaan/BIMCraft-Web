@@ -207,3 +207,33 @@ Rien n'a été déployé. Une fois `dist/` produit sur une machine ≥ 12 Go :
    tactile, Pencil, `?model=empty`.
 4. Ensuite seulement : issue/PR à IPedrax avec le journal ci-dessus
    (micro-correctifs + `web-time` + gating), si Téo le souhaite.
+
+## Mise à jour 30 décembre 2026 (soir) : build produit, app en ligne
+
+Le `.wasm` final a été produit et **BIMCraft démarre réellement dans un
+navigateur** : interface complète en français sur la maison d'exemple
+(capture headless Chromium, backend WebGL2/SwiftShader, console sans panic).
+
+- **Repo** : https://github.com/EncoreZaan/BIMCraft-Web (public, version
+  propre d'EncoreZaan, pas un fork ; upstream IPedrax/BIMCraft documenté).
+- **Lien d'accès** : https://encorezaan.github.io/BIMCraft-Web/
+  (`?lang=fr`, `?backend=gl` si WebGPU pose problème sur Safari).
+  GitHub Pages déployé par `.github/workflows/web.yml` à chaque push `main`.
+- **Tailles** : `bimcraft_web_bg.wasm` 417 585 778 octets brut,
+  ~55 Mo gzip. C'est énorme (core+UI en opt-level 0) : premier chargement
+  iPad long, optimisation de taille = chantier suivant (opt-level, strip,
+  wasm-opt, découpage).
+- **Panic runtime trouvé et corrigé** : `std::process::id()` dans
+  `bimcraft_core::model::fresh_uid` panique sur wasm32 (« no pids on this
+  platform ») ; remplacé par un compteur en wasm.
+- **Build VPS oracle-vps** : tenté le 30 déc. au soir avec l'accord de Téo.
+  Toolchain installée en espace utilisateur, `ring` exige clang pour wasm
+  (wasi-sdk). En `-j 2`, la compilation a saturé les 12 Go sans swap : le
+  VPS est resté injoignable ~1 h puis a redémarré de lui-même (k3s et T3
+  repartis, aucun service cassé). Le build n'y a pas abouti ; c'est GitHub
+  Actions qui a produit le `dist/` final (runner OOM-killé à `JOBS=3`,
+  succès à `JOBS=1`). Le VPS a ensuite été **nettoyé complètement** :
+  sources, target, cargo/rustup, wasi-sdk et logs supprimés, disque revenu
+  à 81 Go libres comme avant la mission.
+- **Non prouvé encore** : Safari iPad réel (WebGPU, Pencil, tactile),
+  interaction d'édition, gros modèles. Le test iPad de Téo est la suite.
