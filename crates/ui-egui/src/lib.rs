@@ -84,6 +84,8 @@ mod stairgrips;
 mod stairtype;
 mod viewporttype;
 mod viewrange;
+#[cfg(target_arch = "wasm32")]
+pub mod web_files;
 pub use gpu::{features_for, limits_for, points_drawn_by};
 mod array;
 mod asset_manager;
@@ -7057,60 +7059,112 @@ impl BimApp {
     /// view on screen as `.png` (a plan or the 3D view) or `.svg` (a plan). Whether it worked; the
     /// warning box says why not.
     pub fn save_to(&mut self, path: &Path) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            return self.save_download(path);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let file = path.to_string_lossy();
+            if self.central.is_some() && !matches!(ext.as_str(), "png" | "svg" | "ifc" | "glb" | "pdf") {
+                self.central_file_warning();
+                return false;
+            }
+            if matches!(ext.as_str(), "png" | "svg") {
+                let mut p = json!({"path": file, "width": 1600, "height": 1000});
+                match (self.sheet, self.orbit.camera) {
+                    (Sheet::Plan(id) | Sheet::Section(id) | Sheet::Drafting(id) | Sheet::Paper(id), _) => p["view"] = json!(id),
+                    (Sheet::Ceiling(id), _) => (p["view"], p["ceiling"]) = (json!(id), json!(true)),
+                    (Sheet::View3D, camera) => {
+                        p["view"] = json!("{3D}");
+                        if let Some(c) = camera {
+                            (p["azimuth"], p["elevation"]) = (json!(c.azimuth), json!(c.elevation));
+                        }
+                    }
+                    (Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..), _) => {}
+                }
+                return self.run("render", p).is_some();
+            }
+            // A project as the user keeps them (Settings > Files): zipped, or plain JSON; an export takes no such choice.
+            let mut p = json!({"path": file});
+            if files::is_project(path) {
+                p["compress"] = json!(self.compressed_save);
+            }
+            let reply = self.run("save", p);
+            let saved = reply.is_some();
+            if !saved && self.status.error {
+                self.status_stays();
+            }
+            // Someone synced keynotes into this file while it was open here: said, as they are in the project now.
+            if let Some(r) = reply.filter(|r| !r["keynotes_taken_in"].is_null()) {
+                let n = r["keynotes_taken_in"].to_string();
+                let kept = r["keynotes_kept"].as_array().map_or(0, Vec::len);
+                let mut text = tf("Saved, with {} keynotes others synced into the file meanwhile.", &[&n]);
+                if kept > 0 {
+                    text = format!("{text} {}", tf("{} they changed too are as you have them.", &[&kept.to_string()]));
+                }
+                self.status = Status { text, error: false, folders: Vec::new() };
+            }
+            // A template saved is listed for New, and the project's own file is still the one it saves to.
+            if saved && ext == files::TEMPLATE {
+                self.note_template(path);
+                let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                self.status = Status { text: tf("Saved the template {}; New lists it.", &[&name]), error: false, folders: Vec::new() };
+                return true;
+            }
+            // Exports (IFC, glTF, the sheets' PDF) leave the project unsaved.
+            if saved && !matches!(ext.as_str(), "ifc" | "glb" | "pdf") {
+                self.note_recent(path);
+                self.autosave_saved();
+            }
+            saved
+        }
+    }
+
+    /// Save in a browser tab: the file's bytes are made in memory and downloaded under
+    /// `path`'s name (the browser asks where it goes: Files / iCloud on an iPad). A
+    /// project file makes the session clean, as on the desktop; a template and an
+    /// export are copies. Whether it worked; the status says why not, in French where
+    /// the interface is French.
+    #[cfg(target_arch = "wasm32")]
+    fn save_download(&mut self, path: &Path) -> bool {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        let file = path.to_string_lossy();
         if self.central.is_some() && !matches!(ext.as_str(), "png" | "svg" | "ifc" | "glb" | "pdf") {
             self.central_file_warning();
             return false;
         }
-        if matches!(ext.as_str(), "png" | "svg") {
-            let mut p = json!({"path": file, "width": 1600, "height": 1000});
-            match (self.sheet, self.orbit.camera) {
-                (Sheet::Plan(id) | Sheet::Section(id) | Sheet::Drafting(id) | Sheet::Paper(id), _) => p["view"] = json!(id),
-                (Sheet::Ceiling(id), _) => (p["view"], p["ceiling"]) = (json!(id), json!(true)),
-                (Sheet::View3D, camera) => {
-                    p["view"] = json!("{3D}");
-                    if let Some(c) = camera {
-                        (p["azimuth"], p["elevation"]) = (json!(c.azimuth), json!(c.elevation));
+        let name = path
+            .file_name()
+            .map_or_else(|| format!("{}.{}", self.session.model.name, files::PROJECT), |n| n.to_string_lossy().into_owned());
+        let french = self.lang == lang::Lang::French;
+        match self.session.save_bytes(&name, self.compressed_save) {
+            Ok(bytes) => match web_files::download(&name, &bytes) {
+                Ok(()) => {
+                    if ext != files::TEMPLATE && !matches!(ext.as_str(), "ifc" | "glb" | "pdf" | "png" | "svg") {
+                        self.autosave_saved();
                     }
+                    self.status = Status {
+                        text: if french { format!("Téléchargé : {name}") } else { format!("Downloaded {name}") },
+                        error: false,
+                        folders: Vec::new(),
+                    };
+                    true
                 }
-                (Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..), _) => {}
+                Err(e) => {
+                    self.status = Status { text: e, error: true, folders: Vec::new() };
+                    false
+                }
+            },
+            Err(e) => {
+                self.status = Status {
+                    text: if french { format!("Impossible d'enregistrer {name} : {e}") } else { e },
+                    error: true,
+                    folders: Vec::new(),
+                };
+                false
             }
-            return self.run("render", p).is_some();
         }
-        // A project as the user keeps them (Settings > Files): zipped, or plain JSON; an export takes no such choice.
-        let mut p = json!({"path": file});
-        if files::is_project(path) {
-            p["compress"] = json!(self.compressed_save);
-        }
-        let reply = self.run("save", p);
-        let saved = reply.is_some();
-        if !saved && self.status.error {
-            self.status_stays();
-        }
-        // Someone synced keynotes into this file while it was open here: said, as they are in the project now.
-        if let Some(r) = reply.filter(|r| !r["keynotes_taken_in"].is_null()) {
-            let n = r["keynotes_taken_in"].to_string();
-            let kept = r["keynotes_kept"].as_array().map_or(0, Vec::len);
-            let mut text = tf("Saved, with {} keynotes others synced into the file meanwhile.", &[&n]);
-            if kept > 0 {
-                text = format!("{text} {}", tf("{} they changed too are as you have them.", &[&kept.to_string()]));
-            }
-            self.status = Status { text, error: false, folders: Vec::new() };
-        }
-        // A template saved is listed for New, and the project's own file is still the one it saves to.
-        if saved && ext == files::TEMPLATE {
-            self.note_template(path);
-            let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            self.status = Status { text: tf("Saved the template {}; New lists it.", &[&name]), error: false, folders: Vec::new() };
-            return true;
-        }
-        // Exports (IFC, glTF, the sheets' PDF) leave the project unsaved.
-        if saved && !matches!(ext.as_str(), "ifc" | "glb" | "pdf") {
-            self.note_recent(path);
-            self.autosave_saved();
-        }
-        saved
     }
 
     /// Saves to the project's file, or asks where first. `then` is done once it is saved.
@@ -7169,6 +7223,10 @@ impl BimApp {
 
     /// Open a project, or import an IFC file and say what came in and what was left out.
     pub(crate) fn open_path(&mut self, path: &Path) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if web_files::held(path) {
+            return self.open_picked(path);
+        }
         if revit::is_revit(path) {
             return self.open_revit(path);
         }
@@ -7181,6 +7239,75 @@ impl BimApp {
             return self.active_family().is_some();
         }
         self.open_project_file(path, false)
+    }
+
+    /// Open a file picked or dropped in a browser tab: its bytes, kept under its name
+    /// (`web_files`), read as `open` reads them from a path. A project or an IFC file
+    /// becomes a new tab beside the ones open; a family opens in its own document.
+    /// Revit files are not read in the browser (no reader is attached there).
+    #[cfg(target_arch = "wasm32")]
+    fn open_picked(&mut self, path: &Path) -> bool {
+        let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+        let french = self.lang == lang::Lang::French;
+        if revit::is_revit(path) {
+            self.status = Status {
+                text: if french {
+                    format!(
+                        "{name} : les fichiers Revit (.rvt) ne sont pas lus dans la version navigateur ; exporte-le en IFC depuis Revit, ou ouvre-le dans BIMCraft desktop."
+                    )
+                } else {
+                    format!(
+                        "{name}: Revit files (.rvt) are not read in the browser version; export it as IFC from Revit, or open it in desktop BIMCraft."
+                    )
+                },
+                error: true,
+                folders: Vec::new(),
+            };
+            return false;
+        }
+        if files::is_family(path) {
+            self.open_family_file(path);
+            if self.home.shown {
+                self.family_from_start_page();
+            }
+            return self.active_family().is_some();
+        }
+        let Some(bytes) = web_files::take(path) else { return false };
+        let big = bytes.len() >= web_files::BIG_FILE;
+        let mut session = self.fresh_session();
+        match session.open_bytes(&name, bytes) {
+            Ok(reply) => {
+                self.install_new_project(session);
+                self.opened_new_tab(path, &reply);
+                if big {
+                    let warning = if french {
+                        "Fichier volumineux : ouvert, mais un onglet de navigateur a bien moins de mémoire que le desktop ; enregistre ton travail souvent."
+                    } else {
+                        "Large file: opened, but a browser tab has far less memory than the desktop; save your work often."
+                    };
+                    if self.status.text.is_empty() {
+                        self.status.text = warning.to_string();
+                    } else {
+                        self.status.text = format!("{} {warning}", self.status.text);
+                    }
+                }
+                true
+            }
+            Err(e) => {
+                self.status = Status {
+                    text: if french {
+                        format!(
+                            "Impossible d'ouvrir {name} : ce n'est pas un projet BIMCraft (.bimc) ni un fichier IFC lisible. Détail : {e}"
+                        )
+                    } else {
+                        format!("Couldn't open {name}: {e}")
+                    },
+                    error: true,
+                    folders: Vec::new(),
+                };
+                false
+            }
+        }
     }
 
     /// Open a project or an IFC file, or with `template` start a new project from one: its content with no file. Opening
@@ -7413,7 +7540,24 @@ impl BimApp {
             }
         }
         // A file dropped on the window opens as one the system asked for.
+        #[cfg(not(target_arch = "wasm32"))]
         let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        // In a browser a dropped file is read asynchronously: its bytes are kept under
+        // its name and queued, and `logic_on` opens it once they are in.
+        #[cfg(target_arch = "wasm32")]
+        let mut dropped: Vec<PathBuf> = Vec::new();
+        #[cfg(target_arch = "wasm32")]
+        for file in ctx.input(|i| i.raw.dropped_files.clone()) {
+            let name = file.path().file_name().map_or_else(|| file.path().to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+            let ctx = ctx.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                match file.bytes_async().await {
+                    Ok(bytes) => web_files::queue_open(web_files::stash(&name, bytes)),
+                    Err(e) => log::warn!("a dropped file could not be read: {e}"),
+                }
+                ctx.request_repaint();
+            });
+        }
         // Over the Assistant palette, a file is for the message.
         self.drop_on_assistant(ctx, &mut dropped);
         // A picture goes in the view it is dropped on.
@@ -12905,6 +13049,12 @@ impl BimApp {
     /// window is minimised.
     pub fn logic_on(&mut self, ctx: &Context, host: &mut dyn Host) {
         self.pace_frame(ctx, host);
+        #[cfg(target_arch = "wasm32")]
+        for path in web_files::take_queued() {
+            self.open_path(&path);
+        }
+        #[cfg(target_arch = "wasm32")]
+        web_files::maybe_autosave(&self.session);
         if let Some(mut bench) = self.bench.take() {
             // The host counts the frame before's wait as its processor time.
             let slept = self.frames.as_ref().map_or(0.0, |p| p.slept.0.as_secs_f32());

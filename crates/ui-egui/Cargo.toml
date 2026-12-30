@@ -53,3 +53,11 @@ bimcraft-assistant = { workspace = true, features = ["testing"] }
 
 [build-dependencies]
 bimcraft-i18n = { workspace = true, features = ["catalog"] }
+
+# A browser tab's files: bytes picked, downloads, and the project kept in IndexedDB
+# through the page's bridge (`web_files.rs`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "Document", "Element", "HtmlAnchorElement", "Url", "Window"] }

@@ -269,3 +269,38 @@ au même lien.
   à confirmer sur l'iPad de Téo.
 - **Reste** : test Safari iPad réel (chargement, tactile, Pencil),
   allègement embarqué (langues, modules lourds) si 29 Mo reste trop.
+
+
+## Import / export / persistance (30 décembre 2026, nuit)
+
+Branche `import-fichiers`, build GitHub Actions 52855284624 (le premier essai,
+52851125506, a échoué sur deux erreurs : egui 0.38 `DroppedFile` est un trait,
+les octets se lisent en async). Wasm 83 319 801 octets, gzip -9 29 772 932
+(avant : 82 474 776 / ~29,4 Mo).
+
+- Cœur : `Session::open_bytes(name, bytes)` et `Session::save_bytes(name,
+  compress)` ; `open_file` / `save_through` délèguent aux mêmes chemins en
+  octets, le desktop est inchangé. Projet `.bimc`/`.bimt`/`.bimb`/anciens,
+  IFC, exports registre (PDF, SVG, PNG, IFC, glTF…), famille `.bimf`.
+- UI wasm (`web_files.rs`) : sélecteur système via rfd (`pick_file` + `read`),
+  octets gardés sous le nom du fichier, les callbacks existants reçoivent ce
+  nom comme chemin ; sauvegarde/export = téléchargement Blob ; glisser-déposer
+  lu en async puis ouvert ; erreurs et avertissement gros fichier (> 64 Mio)
+  en français quand l'interface est française. `.rvt` : message honnête, pas
+  de lecteur navigateur.
+- Persistance : pont `window.bimcraftStore` (IndexedDB, un emplacement) dans
+  `index.html` ; autosave du modèle après 3 s de stabilité, restauration au
+  démarrage sans `?model`, `?model=empty|sample` oublie le projet gardé.
+- Preuves (Chromium headless, WebGL2/SwiftShader, artefact de la branche servi
+  en local, console sans panic, 0 pageerror) : export `.bimc` 654 538 octets ;
+  import d'un `.bimc` renommé « Projet importé (test) » (capture
+  `capture-import-bimc.png` côté workspace) ; réexport aller-retour nom
+  conservé ; rechargement sans `?model` = projet restauré avec message
+  (`capture-restaure.png`) ; export PDF 43 181 octets `%PDF-` ; export IFC4.3
+  99 361 octets `IFC4X3_ADD2` ; réimport de cet IFC, compte rendu français
+  (4 plafonds, 11 composants, 4 portes, 1 sol, 5 quadrillages, 2 niveaux,
+  1 toit, 4 pièces, 7 murs, 5 fenêtres ; `capture-import-ifc.png`).
+- Limites : aperçu du dialogue d'export absent dans le navigateur (« could not
+  start the preview », l'export fonctionne) ; imports secondaires chemin-basés
+  non branchés ; Safari iPad réel, Pencil et gros modèles toujours à tester
+  sur l'appareil. Rollback : `main` d'avant fusion = `073c464`.
