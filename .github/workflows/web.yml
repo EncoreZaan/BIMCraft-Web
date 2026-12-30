@@ -27,7 +27,7 @@ jobs:
       - name: Install Rust wasm target
         run: rustup target add wasm32-unknown-unknown
       - name: Install clang (ring compiles C for wasm32)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang binaryen
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -69,6 +69,9 @@ jobs:
             || gh release upload "$GITHUB_REF_NAME" bimcraft-web-dist.tar.gz --clobber
 
   deploy:
+    # Only main and version tags go live; branch trials (workflow_dispatch)
+    # build and upload the artifact for measurement without touching Pages.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     environment:
