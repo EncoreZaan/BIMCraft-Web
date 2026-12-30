@@ -1,22 +1,45 @@
 #!/bin/sh
-# Builds the browser spike into ../../dist/ : cargo release wasm + wasm-bindgen glue + index.html.
+# Builds the browser version into ../../dist/ : cargo release wasm + wasm-bindgen glue + PWA shell.
 # Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli matching Cargo.lock's wasm-bindgen.
+# Optional: wasm-opt (binaryen) for an extra size pass.
+#
+# Size profile (30 Dec 2026 optimisation): bimcraft-core and bimcraft-ui-egui used to
+# compile at opt-level 0 to fit small build machines, which produced a 417 MB wasm
+# (~55 MB gzip). They now compile at opt-level "s" with symbols stripped, on GitHub
+# Actions (16 GB, JOBS=1). Override with BIMCRAFT_OPT=0|1|2|3|s|z if a smaller
+# machine must build this. Dependencies keep opt-level 3 either way.
 set -eu
 cd "$(dirname "$0")/../.."
 export PATH="$HOME/.cargo/bin:$PATH"
-# Needs a build machine with well over 6 GB of RAM: rustc codegen on bimcraft-core alone
-# (578k lines) peaks around 5.7-5.9 GB RSS even at opt-level 0, and OOM-killed on a 6 GB VM
-# in every configuration tried (see SPIKE.md). 12 GB+ recommended; drop the --config lines
-# there for a fully optimised build. The dependencies keep opt-level 3 either way.
-cargo build -p bimcraft-web --target wasm32-unknown-unknown --release -j "${JOBS:-1}" \
-  --config 'profile.release.package.bimcraft-core.opt-level=0' \
+OPT="${BIMCRAFT_OPT:-s}"
+JOBS="${JOBS:-1}"
+echo "bimcraft-web build: opt-level=$OPT jobs=$JOBS"
+cargo build -p bimcraft-web --target wasm32-unknown-unknown --release -j "$JOBS" \
+  --config "profile.release.package.bimcraft-core.opt-level='$OPT'" \
   --config 'profile.release.package.bimcraft-core.codegen-units=2' \
-  --config 'profile.release.package.bimcraft-ui-egui.opt-level=0' \
-  --config 'profile.release.package.bimcraft-ui-egui.codegen-units=2'
+  --config "profile.release.package.bimcraft-ui-egui.opt-level='$OPT'" \
+  --config 'profile.release.package.bimcraft-ui-egui.codegen-units=2' \
+  --config 'profile.release.strip=true' \
+  --config 'profile.release.debug=0'
 rm -rf dist
 mkdir -p dist
 wasm-bindgen --target web --no-typescript --out-dir dist --out-name bimcraft_web \
   target/wasm32-unknown-unknown/release/bimcraft_web.wasm
+if command -v wasm-opt >/dev/null 2>&1; then
+  echo "wasm-opt -Os pass"
+  wasm-opt -Os --all-features dist/bimcraft_web_bg.wasm -o dist/bimcraft_web_bg.opt.wasm
+  mv dist/bimcraft_web_bg.opt.wasm dist/bimcraft_web_bg.wasm
+else
+  echo "wasm-opt not found, skipping size pass"
+fi
 cp apps/bimcraft-web/index.html dist/index.html
+cp apps/bimcraft-web/manifest.webmanifest dist/manifest.webmanifest
+cp apps/bimcraft-web/icon-192.png dist/icon-192.png
+cp apps/bimcraft-web/icon-512.png dist/icon-512.png
+# Stamp the service worker with this build's version so each deploy gets a fresh
+# cache and the previous version's cache is dropped on activation.
+VERSION="${GITHUB_SHA:-$(date +%Y%m%d%H%M%S)}"
+sed "s/__VERSION__/$VERSION/" apps/bimcraft-web/sw.js > dist/sw.js
 ls -l dist
+echo "wasm gzip -9 bytes:"
 gzip -9 -c dist/bimcraft_web_bg.wasm | wc -c
