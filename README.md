@@ -11,9 +11,11 @@ versions. Ce n'est **pas** une version officielle d'IPedrax.
 
 - **Essayer dans le navigateur** : https://encorezaan.github.io/BIMCraft-Web/
   (chaque nouvelle version poussée sur `main` est servie au même lien)
-- Paramètres utiles : `?lang=fr`, `?model=empty` (projet vide),
+- Paramètres utiles : `?lang=fr`, `?model=empty` (projet vide, projet gardé
+  oublié), `?model=sample` (maison d'exemple, projet gardé oublié),
   `?model=start` (page d'accueil), `?backend=gl` (force WebGL2 si WebGPU
-  pose problème sur Safari), `?backend=webgpu`.
+  pose problème sur Safari), `?backend=webgpu`. Sans `?model`, le projet
+  gardé dans le navigateur est restauré s'il y en a un.
 - **Upstream** : le remote `upstream` pointe sur `IPedrax/BIMCraft` pour
   suivre leurs mises à jour et les fusionner ici.
 - **Licence** : MIT / Apache-2.0, comme l'original — `LICENSE-MIT` et
@@ -34,16 +36,38 @@ versionné la sert depuis le cache (réouverture instantanée, hors ligne
 possible) et chaque nouvelle version remplace proprement l'ancienne.
 Ajoutable à l'écran d'accueil de l'iPad depuis Safari.
 
+Fichiers dans le navigateur (30 décembre 2026) : un fichier choisi dans le
+sélecteur du système (Fichiers / iCloud sur iPad, menu **Fichier > Ouvrir**)
+ou déposé sur l'onglet est lu en mémoire et ouvert ; enregistrer et exporter
+téléchargent le fichier, que le navigateur range où on lui dit. Prouvé en
+Chromium headless (WebGL2) sur le build déployé : export `.bimc` de la maison
+d'exemple (654 538 octets), réimport d'un `.bimc` renommé, réexport aller-retour,
+export PDF (43 181 octets), export IFC4.3 (99 361 octets) et réimport de cet
+IFC avec le compte rendu d'import en français. Le projet en cours est aussi
+gardé dans le navigateur (IndexedDB) et restauré au démarrage suivant, avec un
+message qui le dit ; `?model=empty` ou `?model=sample` repart de zéro et
+l'oublie. Formats ouverts par ce chemin : projet `.bimc` (et `.bimt`, `.bimb`,
+anciens `.bimcraft` / `.revcraft`), IFC, famille `.bimf`. Exports par le
+dialogue **Fichier > Exporter** : les formats du registre (PDF, SVG, PNG, IFC,
+glTF, OBJ, STL, CSV…) téléchargés un par un ; seuls PDF et IFC4.3 sont prouvés
+ci-dessus, les autres passent par le même chemin.
+
 Ce qui ne marche pas encore dans le navigateur :
 
-- **Fichiers** : ni import, ni export, ni persistance. Le modèle vit dans
-  l'onglet ; fermer l'onglet = tout perdre. Ne travaillez pas sur l'unique
-  copie de quoi que ce soit.
+- **Revit `.rvt`** : pas de lecteur dans le navigateur ; le message le dit et
+  renvoie vers un export IFC depuis Revit ou le desktop.
+- **Imports secondaires** (CAD DXF/DWG, mesh OBJ/glTF, images/PDF placés,
+  nuages de points, tables…) : encore basés sur des chemins côté cœur, non
+  branchés en octets, non promis.
 - **Desktop seulement** : PyAddins, CLI/MCP, mise à jour automatique,
-  Co-Work, plugins, assistant réseau, dialogues fichiers natifs.
-- **Gros modèles / IFC** face aux limites mémoire de Safari : non testés.
+  Co-Work, plugins, assistant réseau.
+- **Gros modèles / IFC** face aux limites mémoire de Safari : un avertissement
+  s'affiche au-delà de 64 Mio, sans bloquer ; la limite réelle sur iPad reste
+  à mesurer. Le projet gardé dans le navigateur peut être purgé par iPadOS :
+  enregistrer dans Fichiers reste la copie qui compte.
 - **Tactile / Pencil** : egui gère le tactile de base, l'UX Pencil
-  (pression, gestes) reste un chantier.
+  (pression, gestes) reste un chantier ; l'aperçu du dialogue d'export ne
+  démarre pas dans le navigateur (l'export, lui, fonctionne).
 
 ## Compiler
 
