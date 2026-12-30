@@ -46,7 +46,7 @@ jobs:
           ~/.cargo/bin/wasm-bindgen --version
       - name: Build dist/
         env:
-          JOBS: "3"
+          JOBS: "1"
         run: sh apps/bimcraft-web/build.sh
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
