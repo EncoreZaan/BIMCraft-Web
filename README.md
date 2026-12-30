@@ -26,6 +26,14 @@ compilent en `wasm32-unknown-unknown`, démarrage sans disque sur la maison
 d'exemple embarquée, mono-thread (aucun en-tête COOP/COEP requis). Le journal
 technique complet est dans [SPIKE.md](SPIKE.md).
 
+Build optimisé taille (30 décembre 2026) : cœur et interface compilés en
+opt-level `s`, symboles retirés, passe `wasm-opt -Os` — wasm de **82,5 Mo**
+(~29 Mo gzip) contre 417,6 Mo (~55 Mo gzip) pour le premier build non
+optimisé. L'app est une PWA : après le premier chargement, un service worker
+versionné la sert depuis le cache (réouverture instantanée, hors ligne
+possible) et chaque nouvelle version remplace proprement l'ancienne.
+Ajoutable à l'écran d'accueil de l'iPad depuis Safari.
+
 Ce qui ne marche pas encore dans le navigateur :
 
 - **Fichiers** : ni import, ni export, ni persistance. Le modèle vit dans
@@ -45,7 +53,8 @@ Il faut une machine avec **≥ 12 Go de RAM** : la génération de code de
 ```sh
 rustup target add wasm32-unknown-unknown
 # wasm-bindgen-cli doit correspondre au Cargo.lock (0.2.129)
-sh apps/bimcraft-web/build.sh   # produit dist/ ; JOBS=3 pour paralléliser
+sh apps/bimcraft-web/build.sh   # produit dist/ (opt-level s ; BIMCRAFT_OPT=0 sur petite machine)
+# wasm-opt (binaryen) optionnel : passe de taille supplémentaire si présent
 ```
 
 Ou laissez GitHub Actions compiler : le workflow
