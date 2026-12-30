@@ -1,0 +1,16 @@
+{
+  "name": "BIMCraft-Web",
+  "short_name": "BIMCraft-Web",
+  "description": "Version navigateur non officielle de BIMCraft (IPedrax), maintenue par EncoreZaan",
+  "lang": "fr",
+  "start_url": "./?lang=fr&backend=gl",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0c0c0c",
+  "theme_color": "#0c0c0c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

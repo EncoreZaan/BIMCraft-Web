@@ -6,6 +6,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>BIMCraft-Web — version navigateur non officielle</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="theme-color" content="#0c0c0c">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c0c0c; }
   #bimcraft-canvas {
@@ -25,8 +28,20 @@
 </style>
 </head>
 <body>
-<div id="loading"><div class="spin"></div><div>Chargement de BIMCraft-Web…</div><div style="font-size:13px;color:#999">Version navigateur non officielle, maintenue par EncoreZaan,<br>basée sur <a href="https://github.com/IPedrax/BIMCraft" style="color:#bbb">BIMCraft d'IPedrax</a> (MIT / Apache-2.0)</div></div>
+<div id="loading"><div class="spin"></div><div>Chargement de BIMCraft-Web…</div><div style="font-size:13px;color:#999">Premier chargement : le moteur se télécharge une fois,<br>ensuite l'app s'ouvre depuis le cache, même hors ligne.</div><div style="font-size:13px;color:#999">Version navigateur non officielle, maintenue par EncoreZaan,<br>basée sur <a href="https://github.com/IPedrax/BIMCraft" style="color:#bbb">BIMCraft d'IPedrax</a> (MIT / Apache-2.0)</div></div>
 <canvas id="bimcraft-canvas"></canvas>
+<script>
+  if ("serviceWorker" in navigator) {
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // A new version took over: reload once so page and wasm stay in sync.
+      if (reloading || !navigator.serviceWorker.controller) return;
+      reloading = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("SW:", e));
+  }
+</script>
 <script type="module">
   import init from "./bimcraft_web.js";
   const loading = document.getElementById("loading");
