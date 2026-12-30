@@ -21844,7 +21844,16 @@ pub fn mix(mut z: u64) -> u64 {
 
 fn fresh_uid() -> u64 {
     let nanos = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-    mix(nanos ^ u64::from(std::process::id()).rotate_left(32))
+    // std::process::id() panics on wasm32-unknown-unknown ("no pids on this platform");
+    // a per-process counter keeps uids distinct within the tab instead.
+    #[cfg(target_arch = "wasm32")]
+    let pid = {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let pid = u64::from(std::process::id());
+    mix(nanos ^ pid.rotate_left(32))
 }
 
 /// A project file's top object as [`Model::read_on_every_core`] reads it in one pass: each element's raw text by its key, and each
