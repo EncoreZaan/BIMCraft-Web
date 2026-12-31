@@ -132,6 +132,14 @@ fn connect(ctx: &Context, url: &str) -> Result<(web_sys::WebSocket, Rc<RefCell<V
     }) as Box<dyn FnMut()>);
     ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
     onerror.forget();
+    // A heartbeat of our own: pings and presence ride the frame clock, and a tab the browser
+    // considers idle must still pump once a second or the other side hears silence and hangs up.
+    let wake = ctx.clone();
+    let tick = Closure::wrap(Box::new(move || wake.request_repaint()) as Box<dyn FnMut()>);
+    if let Some(window) = web_sys::window() {
+        let _ = window.set_interval_with_callback_and_timeout_and_arguments_0(tick.as_ref().unchecked_ref(), 1000);
+    }
+    tick.forget();
     Ok((ws, inbox))
 }
 
