@@ -351,3 +351,21 @@ intacts :
   pas de handover, undo/redo/script invité navigateur refusés (attente
   de réponse impossible), kick sans ban d'IP, bureau pas encore client
   du relais (mode WebSocket sortant additif à faire côté desktop).
+
+Preuves (31 décembre 2026, soir) : build Actions de la branche vert
+(run 53040811339, commit `368ce7a`, artefact `bimcraft-web-dist`
+31 395 006 octets) ; relais Rust local (`cargo test` : 4 unitaires +
+12 intégration verts, variante Cloudflare `tsc --noEmit` OK, rien
+déployé) ; deux instances Chromium headless (WebGL2/SwiftShader) sur
+l'artefact servi en local + relais local : A héberge depuis le dialogue
+français, lien copié, B rejoint par le lien seul (« Vous avez rejoint
+la session de Hôte », présence de l'hôte visible, « Guest a rejoint la
+session » et « 1 connecté(s) » côté hôte), modifications dessinées des
+deux côtés, console sans erreur ni panic. Limites du test : rendu
+logiciel très lent (silence porté à 2 minutes pour les onglets
+throttlés), propagation de l'edit hôte non confirmée visuellement sur
+la capture invité, import/export/persistance non retestés sur ce
+build, test unitaire natif de session relais écrit mais non lancé
+(OOM sur la VM 6 Go), Safari iPad réel et Pencil toujours à tester.
+`main` et le lien public intacts ; hébergement du relais à choisir
+avant fusion.

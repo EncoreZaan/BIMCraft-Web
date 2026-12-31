@@ -93,7 +93,7 @@ distinct du code ; le lien partageable contient les deux
 donc **qui a le lien peut rejoindre la session et modifier le modèle** :
 à ne partager qu'avec les personnes voulues.
 
-État : transport hôte/invité coopératif dans `crates/cowork` (machines à
+Prouvé en Chromium headless à deux instances sur relais local (hébergement, jonction par le lien, présence, edits, console sans panic ; build Actions de branche vert). État : transport hôte/invité coopératif dans `crates/cowork` (machines à
 états pompées par frame, aucun thread, aucun socket), UI française dans le
 dialogue Co-Work, relais Rust auto-hébergeable et variante Cloudflare
 Workers/Durable Objects prête à déployer (`relay/cloudflare/`), **aucun
