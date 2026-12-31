@@ -13,7 +13,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration};
+use std::time::Duration;
 use web_time::Instant;
 
 use bimcraft_core::cowork::{self, Delta, Place, Presence};
@@ -304,6 +304,19 @@ impl Hosting {
     pub fn start(config: HostConfig, session: &mut Session) -> io::Result<Hosting> {
         let name = config.name.clone();
         let host = Host::start(config)?;
+        Ok(Hosting::on(host, name, session))
+    }
+
+    /// Hosts through the relay instead of a listening port (a browser tab): guests join with the link
+    /// the window makes from the room and [`Hosting::host`]'s code. The window pumps the relay bytes
+    /// with [`Hosting::feed_web`] and [`Hosting::drain_web`] once a pass.
+    pub fn start_web(config: HostConfig, session: &mut Session) -> io::Result<Hosting> {
+        let name = config.name.clone();
+        let host = Host::start_web(config)?;
+        Ok(Hosting::on(host, name, session))
+    }
+
+    fn on(host: Host, name: String, session: &mut Session) -> Hosting {
         session.author = Some(name.clone());
         let project = session.model.uid;
         let sent = Arc::clone(&session.model);
@@ -311,7 +324,7 @@ impl Hosting {
         let histories = BTreeMap::new();
         let (people, handing) = (BTreeMap::new(), None);
         let (leases, told) = (BTreeMap::new(), BTreeMap::new());
-        Ok(Hosting {
+        Hosting {
             host,
             name,
             edit: true,
@@ -338,7 +351,35 @@ impl Hosting {
             recent_bytes: 0,
             tokens: BTreeMap::new(),
             resumed: 0,
-        })
+        }
+    }
+
+    /// Whether guests come through the relay.
+    pub fn is_web(&self) -> bool {
+        self.host.is_web()
+    }
+
+    /// Sealed bytes from a relay guest, by the relay's number for it.
+    pub fn feed_web(&self, web_id: u32, bytes: &[u8]) {
+        self.host.feed_web(web_id, bytes);
+    }
+
+    /// The relay says this guest's line is gone.
+    pub fn guest_gone_web(&self, web_id: u32) {
+        self.host.guest_gone_web(web_id);
+    }
+
+    /// What to send the relay now, in order.
+    pub fn drain_web(&self) -> Vec<crate::WebOut> {
+        self.host.drain_web()
+    }
+
+    /// Ends a relay session, returning what to send the relay before hanging up.
+    pub fn end_web(self, session: &mut Session, why: &str) -> Vec<crate::WebOut> {
+        session.author = None;
+        session.held.clear();
+        session.project_held = None;
+        self.host.end_web(why)
     }
 
     pub fn host(&self) -> &Host {
@@ -1015,6 +1056,63 @@ fn at_once(session: &Session, command: &str) -> bool {
         && bimcraft_core::engine::find(command).is_some_and(|c| c.undoable && !cowork::ON_HOST.contains(&c.id) && c.id != "finish_group")
 }
 
+/// A guest joining through the relay, before the welcome is in: the window pumps the relay bytes
+/// (`feed_web` / `drain_web`) once a pass and takes the session with [`JoiningWeb::take`] when it is in.
+pub struct JoiningWeb {
+    guest: Option<Guest>,
+    token: u64,
+    name: String,
+    code: Code,
+    timing: Timing,
+    wake: Wake,
+}
+
+impl JoiningWeb {
+    /// Starts joining the host in the relay room the window connected to, as `name`, with `code`.
+    pub fn start(code: &Code, name: &str, wake: Wake) -> Result<JoiningWeb, String> {
+        let token = token();
+        let hello = json!({"op": "hello", "version": VERSION, "name": name, "token": token});
+        let timing = Timing::default();
+        let guest = Guest::join_web(code, hello, timing)?;
+        Ok(JoiningWeb { guest: Some(guest), token, name: name.into(), code: code.clone(), timing, wake })
+    }
+
+    /// Sealed bytes from the host, through the relay.
+    pub fn feed_web(&mut self, bytes: &[u8]) {
+        if let Some(guest) = &mut self.guest {
+            guest.feed_web(bytes);
+        }
+    }
+
+    /// The relay line is gone.
+    pub fn gone_web(&mut self, why: &str) {
+        if let Some(guest) = &mut self.guest {
+            guest.gone_web(why);
+        }
+    }
+
+    /// What to send the relay now.
+    pub fn drain_web(&mut self) -> Vec<u8> {
+        self.guest.as_mut().map_or_else(Vec::new, Guest::drain_web)
+    }
+
+    /// The session and the copy of its project, once the welcome is in; why not, when it failed.
+    pub fn take(&mut self) -> Option<Result<(Joined, Model), String>> {
+        let welcome = self.guest.as_mut()?.take_welcome()?;
+        let guest = self.guest.take()?;
+        Some(welcome.and_then(|welcome| {
+            let way = Way {
+                addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+                code: self.code.clone(),
+                name: self.name.clone(),
+                timing: self.timing,
+                wake: Arc::clone(&self.wake),
+            };
+            Joined::from_welcome(guest, &welcome, self.token, way)
+        }))
+    }
+}
+
 impl Joined {
     /// Joins the host at `addr` as `name`: the session and the copy of its project to put in the window's.
     pub fn join(addr: SocketAddr, code: &Code, name: &str, wake: Wake) -> Result<(Joined, Model), String> {
@@ -1025,6 +1123,11 @@ impl Joined {
         let token = token();
         let hello = json!({"op": "hello", "version": VERSION, "name": name, "token": token});
         let (guest, welcome) = Guest::join(addr, code, hello, timing, Arc::clone(&wake))?;
+        Joined::from_welcome(guest, &welcome, token, Way { addr, code: code.clone(), name: name.into(), timing, wake })
+    }
+
+    /// The session and the copy of its project, from the host's welcome.
+    fn from_welcome(guest: Guest, welcome: &Value, token: u64, way: Way) -> Result<(Joined, Model), String> {
         let delta: Delta =
             serde_json::from_value(welcome["delta"].clone()).map_err(|e| format!("the host's project didn't come whole: {e}"))?;
         let model = cowork::apply(&Model::new("Project"), &delta)?;
@@ -1056,13 +1159,38 @@ impl Joined {
             confirmed,
             pending: Default::default(),
             token,
-            way: Box::new(Way { addr, code: code.clone(), name: name.into(), timing, wake }),
+            way: Box::new(way),
             rejoining: None,
             behind: 0,
             held: BTreeMap::new(),
             early_answers: Vec::new(),
         };
         Ok((joined, model))
+    }
+
+    /// Whether this guest is through the relay.
+    pub fn is_web(&self) -> bool {
+        self.guest.is_web()
+    }
+
+    /// Sealed bytes from the host, through the relay.
+    pub fn feed_web(&mut self, bytes: &[u8]) {
+        self.guest.feed_web(bytes);
+    }
+
+    /// The relay line is gone.
+    pub fn gone_web(&mut self, why: &str) {
+        self.guest.gone_web(why);
+    }
+
+    /// What to send the relay now.
+    pub fn drain_web(&mut self) -> Vec<u8> {
+        self.guest.drain_web()
+    }
+
+    /// Says it leaves, sealed and ready to send before hanging up the relay line.
+    pub fn leave_web(&mut self) -> Vec<u8> {
+        self.guest.leave_web()
     }
 
     /// The host's name.
@@ -1305,6 +1433,11 @@ impl Joined {
         if let Some(why) = &self.over {
             return Err(why.clone());
         }
+        if self.guest.is_web() {
+            // A browser cannot wait for the host's answer: edits go at once and are answered in the
+            // pump, but a command that must wait (undo, redo, a script) is refused here for now.
+            return Err("this change needs the host's answer before it can be made, which a browser guest cannot wait for yet".into());
+        }
         self.asked += 1;
         (msg["ref"], msg["token"]) = (json!(self.asked), json!(self.token));
         if !self.guest.send(&msg) {
@@ -1347,6 +1480,14 @@ impl Joined {
 
     /// The line broke: the window comes back, from the last delta it had, for up to [`REJOIN_FOR`].
     fn lost(&mut self, why: String) {
+        if self.guest.is_web() {
+            // No coming back through the relay yet: the session is over, the copy stays read-only.
+            if self.over.is_none() {
+                self.over = Some(why);
+                self.pending.clear();
+            }
+            return;
+        }
         if self.rejoining.is_none() {
             self.said.push(Happened::Rejoining(why.clone()));
             let now = Instant::now();

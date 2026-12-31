@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration};
+use std::time::Duration;
 use web_time::Instant;
 
 use bimcraft_core::cowork::{Look, MAX_SELECTION, On, Presence};
@@ -30,6 +30,8 @@ use crate::popup::Modal;
 
 mod chat;
 mod door;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
 use crate::style::pal;
 use crate::{BimApp, Sheet};
 pub use chat::{Ai, Lending};
@@ -110,6 +112,9 @@ pub struct Dialog {
     pub(crate) opening: Option<crate::central::Opening>,
     pub(crate) code: String,
     pub(crate) address: String,
+    /// Through the relay (a browser tab): where it is, and the session link to join.
+    pub(crate) relay: String,
+    pub(crate) link: String,
     /// The hosts that answered last, and the asking under way.
     found: Vec<Found>,
     looking: Option<Receiver<Vec<Found>>>,
@@ -153,6 +158,8 @@ impl BimApp {
 
     /// Once a pass, from `pump`: the session's news, and the end of it.
     pub(crate) fn pump_cowork(&mut self, ctx: &Context) {
+        #[cfg(target_arch = "wasm32")]
+        self.cowork_web_pump(ctx);
         let said = match &mut self.cowork {
             Some(Live::Host(h)) => h.pump(&mut self.session),
             Some(Live::Guest(j)) => j.pump(&mut self.session),
@@ -269,6 +276,8 @@ impl BimApp {
             self.cowork_seen.sent = Some(Instant::now());
         }
         self.follow();
+        #[cfg(target_arch = "wasm32")]
+        self.cowork_web_flush();
     }
 
     /// A dialog that changes the whole project (Object Styles, Line Weights, Phasing, …) takes the project for a moment while it is
@@ -644,7 +653,14 @@ impl BimApp {
                 Err(e) => d.error = Some(e),
             }
         }
-        if !d.central && self.cowork.is_none() && d.looking.is_none() && d.looked.is_none_or(|at| at.elapsed() > LOOK_EVERY) {
+        #[cfg(target_arch = "wasm32")]
+        d.web_defaults();
+        if !cfg!(target_arch = "wasm32")
+            && !d.central
+            && self.cowork.is_none()
+            && d.looking.is_none()
+            && d.looked.is_none_or(|at| at.elapsed() > LOOK_EVERY)
+        {
             let (tx, rx) = channel();
             let wake = ctx.clone();
             let targets =
@@ -692,6 +708,16 @@ impl BimApp {
                                 ui.ctx().copy_text(code.clone());
                             }
                         });
+                        #[cfg(target_arch = "wasm32")]
+                        if let Some(link) = self.cowork_web_link().map(str::to_string) {
+                            ui.label(t("Share this link: whoever has it can join the session and edit with you."));
+                            ui.horizontal(|ui| {
+                                ui.add_sized([340.0, 22.0], egui::TextEdit::singleline(&mut link.clone()).interactive(false));
+                                if ui.button(t("Copy")).clicked() {
+                                    ui.ctx().copy_text(link.clone());
+                                }
+                            });
+                        }
                         // The address it listens on, or for all of them (0.0.0.0) the one the LAN reaches it by.
                         let listen = self.cowork_prefs.addr.parse::<IpAddr>().ok().filter(|ip| !ip.is_unspecified());
                         let at = listen.or_else(lan_address).map_or_else(|| t("this machine").to_string(), |ip| ip.to_string());
@@ -731,6 +757,31 @@ impl BimApp {
                         ui.label(tf("In it: {} and {}", &[j.host(), &j.people().join(", ")]));
                     }
                     None if d.central => self.central_body(ui, &mut d),
+                    None if cfg!(target_arch = "wasm32") => {
+                        ui.heading(t("Host this project"));
+                        ui.label(t("You get a link to share: whoever has it joins this project live, from a browser, with nothing to install."));
+                        ui.horizontal(|ui| {
+                            ui.label(t("Relay:"));
+                            ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(&mut d.relay));
+                        });
+                        ui.label(
+                            RichText::new(t("The relay only carries the sealed session: it never sees the code or the project. There is no public relay yet."))
+                                .color(pal().muted),
+                        );
+                        start = ui.button(t("Start Co-Work")).clicked();
+                        ui.add_space(10.0);
+                        ui.heading(t("Join a session"));
+                        ui.horizontal(|ui| {
+                            ui.label(t("Session link:"));
+                            ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(&mut d.link).hint_text(t("the link the host shared")));
+                        });
+                        #[cfg(target_arch = "wasm32")]
+                        if self.cowork_web_joining() {
+                            ui.label(RichText::new(t("Joining…")).color(pal().muted));
+                        } else {
+                            join = ui.button(t("Join")).clicked();
+                        }
+                    }
                     None => {
                         ui.heading(t("Host this project"));
                         ui.label(t("Others on this network find it; on another, they join with this machine's address and port."));
@@ -786,9 +837,25 @@ impl BimApp {
             });
         });
         if start {
-            d.error = self.start_hosting(ctx).err();
+            #[cfg(target_arch = "wasm32")]
+            {
+                d.error = self.cowork_web_host(ctx, &d.relay.clone()).err();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                d.error = self.start_hosting(ctx).err();
+            }
         }
         if join {
+            #[cfg(target_arch = "wasm32")]
+            {
+                if self.dirty() {
+                    d.error = Some(t("Save this project first: joining puts the host's project in this window").to_string());
+                } else {
+                    d.error = self.cowork_web_join(ctx, &d.relay.clone(), &d.link.clone()).err();
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             self.start_joining(&mut d, ctx);
         }
         if ask {
@@ -801,6 +868,11 @@ impl BimApp {
             h.kick(id, &tf("{} asked you to leave", &[h.name()]));
         }
         if end {
+            #[cfg(target_arch = "wasm32")]
+            if self.cowork_web.is_some() {
+                self.cowork_web_end();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             match self.cowork.take() {
                 Some(Live::Host(h)) => {
                     let why = tf("{} ended the session", &[h.name()]);

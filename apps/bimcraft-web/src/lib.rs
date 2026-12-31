@@ -51,6 +51,8 @@ pub fn start() {
     let asked = asked();
     let lang = language(&asked);
     let model_asked = ask(&asked, "model").map(str::to_string);
+    let session_asked = ask(&asked, "session").map(str::to_string);
+    let relay_asked = ask(&asked, "relay").map(|r| r.replace("%3A", ":").replace("%2F", "/"));
     let backend = ask(&asked, "backend").map(str::to_string);
     wasm_bindgen_futures::spawn_local(async move {
         let mut session = Session::new();
@@ -92,6 +94,9 @@ pub fn start() {
         }
         session.start_here();
         let mut app = BimApp::new(session);
+        if let Some(session) = &session_asked {
+            app.cowork_join_link(session, relay_asked.as_deref().unwrap_or("ws://127.0.0.1:8787"));
+        }
         app.lang = lang;
         app.own_title_bar = false;
         if model_asked.as_deref() == Some("start") {

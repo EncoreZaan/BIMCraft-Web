@@ -41,8 +41,35 @@ pub struct Guest {
     /// What came after the welcome began in the background and before it was in: the host sent it after the welcome, so it
     /// comes first after it.
     early: std::sync::Mutex<std::collections::VecDeque<GuestEvent>>,
-    stream: TcpStream,
+    stream: Option<TcpStream>,
     writer: Option<JoinHandle<()>>,
+    /// Through the relay instead of a socket: the state machine the window pumps.
+    web: Option<Box<WebGuest>>,
+}
+
+/// A guest through the relay: the same handshake, hello, welcome and frames as a TCP guest's, fed sealed
+/// bytes by the window's pump instead of reader and writer threads.
+struct WebGuest {
+    buf: Vec<u8>,
+    initiator: Option<noise::Initiator>,
+    send: Option<Cipher>,
+    recv: Option<Cipher>,
+    hello: Value,
+    out: Vec<u8>,
+    next_bg: u32,
+    /// Who this guest is, as the host said before the welcome.
+    you: Value,
+    welcome: Option<Result<Value, String>>,
+    /// Messages in the background being gathered, by number: what has come and how long each is.
+    gathering: std::collections::BTreeMap<u32, (Vec<u8>, usize)>,
+    timing: Timing,
+    events: Sender<GuestEvent>,
+    welcome_coming: bool,
+    since: web_time::Instant,
+    last_heard: web_time::Instant,
+    last_sent: web_time::Instant,
+    dead: bool,
+    queue: Option<Receiver<Out>>,
 }
 
 impl Guest {
@@ -102,7 +129,7 @@ impl Guest {
                 woken();
             }
         })?;
-        let guest = Guest { tx, latest, events, early: Default::default(), stream: s.try_clone()?, writer: Some(writer) };
+        let guest = Guest { tx, latest, events, early: Default::default(), stream: Some(s.try_clone()?), writer: Some(writer), web: None };
         // What the host sent before its welcome (a change being made as this guest came in) is in the welcome.
         let mut until = Some(web_time::Instant::now() + WELCOME);
         // Who this guest is comes before the welcome, which is the same for everyone who comes in on it.
@@ -147,7 +174,9 @@ impl Guest {
     /// The line broken, as a network would break it.
     #[cfg(test)]
     pub(crate) fn cut(&self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        if let Some(stream) = &self.stream {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
     }
 
     pub fn try_event(&self) -> Option<GuestEvent> {
@@ -156,7 +185,16 @@ impl Guest {
 
     /// The next thing that happens within `wait`: a window waiting for the host's answer to a command.
     pub fn wait_event(&self, wait: Duration) -> Option<GuestEvent> {
+        if self.web.is_some() {
+            // A browser cannot wait: the answer comes on a later pass, through `try_event`.
+            return self.try_event();
+        }
         self.first().or_else(|| self.events.recv_timeout(wait).ok())
+    }
+
+    /// Whether this guest is through the relay.
+    pub fn is_web(&self) -> bool {
+        self.web.is_some()
     }
 
     fn later(&self, e: GuestEvent) {
@@ -176,7 +214,9 @@ impl Drop for Guest {
         if let Some(w) = self.writer.take() {
             let _ = w.join();
         }
-        let _ = self.stream.shutdown(Shutdown::Both);
+        if let Some(stream) = &self.stream {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
     }
 }
 
@@ -213,4 +253,283 @@ fn read(mut s: TcpStream, mut recv: Cipher, events: &Sender<GuestEvent>, wake: &
     };
     let _ = events.send(last);
     wake();
+}
+
+impl Guest {
+    /// Joins through the relay: the handshake's first message is ready in [`Guest::drain_web`]; the
+    /// window feeds the host's sealed bytes with [`Guest::feed_web`] and takes the welcome with
+    /// [`Guest::take_welcome`] once it is in. Nothing waits: a browser has no thread to wait on.
+    pub fn join_web(code: &Code, hello: Value, timing: Timing) -> Result<Guest, String> {
+        let (initiator, msg1) = noise::initiate(&code.psk(), PROLOGUE, b"", &crate::rand::SysRand).map_err(|e| e.to_string())?;
+        let out = wire::raw_bytes(&msg1).map_err(|e| e.to_string())?;
+        // The queue the window drains itself: kept beside the guest, not in a writer thread.
+        let (queue_tx, queue_rx) = sync_channel(QUEUE);
+        let (etx, events) = channel();
+        let now = web_time::Instant::now();
+        Ok(Guest {
+            tx: queue_tx,
+            latest: Arc::new(Latest::default()),
+            events,
+            early: Default::default(),
+            stream: None,
+            writer: None,
+            web: Some(Box::new(WebGuest {
+                buf: Vec::new(),
+                initiator: Some(initiator),
+                send: None,
+                recv: None,
+                hello,
+                out,
+                next_bg: 0,
+                you: Value::Null,
+                welcome: None,
+                gathering: Default::default(),
+                timing,
+                events: etx,
+                welcome_coming: false,
+                since: now,
+                last_heard: now,
+                last_sent: now,
+                dead: false,
+                queue: None,
+            })),
+        }
+        .with_queue(queue_rx))
+    }
+
+    fn with_queue(mut self, rx: Receiver<Out>) -> Guest {
+        if let Some(web) = &mut self.web {
+            web.queue = Some(rx);
+        }
+        self
+    }
+
+    /// Sealed bytes from the host, through the relay.
+    pub fn feed_web(&mut self, bytes: &[u8]) {
+        let Some(web) = &mut self.web else { return };
+        if web.dead {
+            return;
+        }
+        web.buf.extend_from_slice(bytes);
+        web.last_heard = web_time::Instant::now();
+        // The handshake's answer first: a 2-byte length and the message.
+        if web.initiator.is_some() {
+            if web.buf.len() < 2 {
+                return;
+            }
+            let len = usize::from(u16::from_be_bytes([web.buf[0], web.buf[1]]));
+            if len > 1024 {
+                return web.fail("the host closed the connection during the handshake: check the code");
+            }
+            if web.buf.len() < 2 + len {
+                return;
+            }
+            let msg2: Vec<u8> = web.buf.drain(..2 + len).skip(2).collect();
+            let Some(initiator) = web.initiator.take() else { return };
+            match initiator.finish(&msg2) {
+                Ok((_, t)) => {
+                    web.send = Some(t.send);
+                    web.recv = Some(t.recv);
+                    let hello = web.hello.clone();
+                    if let Some(send) = &mut web.send {
+                        match wire::seal_packed(send, hello.to_string().as_bytes(), false, &mut web.next_bg) {
+                            Ok(sealed) => web.out.extend(sealed),
+                            Err(e) => return web.fail(&format!("lost the host while joining: {e}")),
+                        }
+                    }
+                }
+                Err(e) => return web.fail(&format!("{e}: check the code")),
+            }
+        }
+        // Then frames, as many as are whole.
+        loop {
+            if web.buf.len() < 4 {
+                return;
+            }
+            let len = u32::from_be_bytes([web.buf[0], web.buf[1], web.buf[2], web.buf[3]]) as usize;
+            if len > crate::MAX_FRAME + 16 {
+                return web.fail("the connection to the host closed: a message longer than any may be");
+            }
+            if web.buf.len() < 4 + len {
+                return;
+            }
+            let sealed: Vec<u8> = web.buf.drain(..4 + len).skip(4).collect();
+            let Some(recv) = &mut web.recv else { return };
+            let plain = match recv.open(&sealed) {
+                Ok(p) => p,
+                Err(e) => return web.fail(&format!("the connection to the host closed: {e}")),
+            };
+            web.take_plain(plain, &self.early);
+            if web.dead {
+                return;
+            }
+        }
+    }
+
+    /// The relay line is gone.
+    pub fn gone_web(&mut self, why: &str) {
+        if let Some(web) = &mut self.web {
+            web.fail(why);
+        }
+    }
+
+    /// The welcome, once it is in (or why there is none). Taken once.
+    pub fn take_welcome(&mut self) -> Option<Result<Value, String>> {
+        self.web.as_mut().and_then(|web| web.welcome.take())
+    }
+
+    /// What to send the relay now: queued messages sealed, and a ping on a quiet line. Also says so
+    /// when the host has been silent too long, or never welcomed this guest.
+    pub fn drain_web(&mut self) -> Vec<u8> {
+        let Some(web) = &mut self.web else { return Vec::new() };
+        if !web.dead {
+            if let (Some(send), Some(queue)) = (&mut web.send, &web.queue) {
+                loop {
+                    let bytes = match queue.try_recv() {
+                        Ok(Out::Frame(bytes)) => bytes,
+                        Ok(Out::Latest(from)) => match self.latest.take(from) {
+                            Some(bytes) => bytes,
+                            None => continue,
+                        },
+                        Ok(Out::End) | Err(_) => break,
+                    };
+                    match wire::seal_packed(send, &bytes, false, &mut web.next_bg) {
+                        Ok(sealed) => web.out.extend(sealed),
+                        Err(_) => break,
+                    }
+                }
+            }
+            let now = web_time::Instant::now();
+            if web.welcome.is_none() && !web.welcome_coming && web.since.elapsed() > WELCOME {
+                web.welcome = Some(Err("the host's window didn't answer".into()));
+                web.dead = true;
+            } else if web.last_heard.elapsed() > web.timing.silence {
+                web.fail("no word from the host for a while: the line may have broken");
+            } else if web.out.is_empty() && web.send.is_some() && web.last_sent.elapsed() > web.timing.ping {
+                if let Some(send) = &mut web.send {
+                    if let Ok(ping) = wire::seal_packed(send, br#"{"op":"ping"}"#, false, &mut web.next_bg) {
+                        web.out.extend(ping);
+                    }
+                }
+            }
+            if !web.out.is_empty() {
+                web.last_sent = now;
+            }
+        }
+        std::mem::take(&mut web.out)
+    }
+
+    /// Says it leaves, sealed and ready to send before the window hangs up the relay line.
+    pub fn leave_web(&mut self) -> Vec<u8> {
+        let _ = self.tx.try_send(Out::of(&json!({"op": "bye"})));
+        self.drain_web()
+    }
+}
+
+impl WebGuest {
+    /// The line is over, with why: the welcome fails if it never came, else the window hears it lost.
+    fn fail(&mut self, why: &str) {
+        if self.dead {
+            return;
+        }
+        self.dead = true;
+        let why: String = why.chars().filter(|c| !c.is_control()).take(MAX_WHY).collect();
+        if self.welcome.is_none() {
+            self.welcome = Some(Err(why));
+        } else {
+            let _ = self.events.send(GuestEvent::Lost(why));
+        }
+    }
+
+    fn ended(&mut self, why: &str) {
+        if self.dead {
+            return;
+        }
+        self.dead = true;
+        let why: String = why.chars().filter(|c| !c.is_control()).take(MAX_WHY).collect();
+        if self.welcome.is_none() {
+            self.welcome = Some(Err(why));
+        } else {
+            let _ = self.events.send(GuestEvent::Ended(why));
+        }
+    }
+
+    /// One opened frame from the host: a message, or a part of one in the background.
+    fn take_plain(&mut self, plain: Vec<u8>, early: &std::sync::Mutex<std::collections::VecDeque<GuestEvent>>) {
+        match plain.first() {
+            Some(&wire::BG_START) => {
+                let id = plain.get(1..5).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
+                let total = plain.get(5..13).and_then(|b| b.try_into().ok()).map(u64::from_be_bytes);
+                let (Some(id), Some(total)) = (id, total) else {
+                    return self.fail("the connection to the host closed: a message in the background of no length");
+                };
+                if total > crate::MAX_INFLATED as u64 || self.gathering.len() >= 4 || self.gathering.contains_key(&id) {
+                    return self.fail("the host's project is too big for this browser to receive");
+                }
+                if self.welcome.is_none() {
+                    self.welcome_coming = true;
+                }
+                self.gathering.insert(id, (Vec::new(), total as usize));
+                let _ = self.events.send(GuestEvent::Message(json!({"op": wire::COMING, "id": id, "total": total})));
+            }
+            Some(&wire::BG_PART) => {
+                let id = plain.get(1..5).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
+                let (Some(id), Some(part)) = (id, plain.get(5..)) else {
+                    return self.fail("the connection to the host closed: a part of no message");
+                };
+                let Some((whole, size)) = self.gathering.get_mut(&id) else {
+                    return self.fail("the connection to the host closed: a part of no message in the background");
+                };
+                if whole.len() + part.len() > *size {
+                    return self.fail("the connection to the host closed: a message's parts that don't add up");
+                }
+                whole.extend_from_slice(part);
+                let (done, total) = (whole.len(), *size);
+                if done < total {
+                    if done % (1 << 20) < part.len() {
+                        let _ =
+                            self.events.send(GuestEvent::Message(json!({"op": wire::PROGRESS, "id": id, "done": done, "total": total})));
+                    }
+                    return;
+                }
+                let Some((whole, _)) = self.gathering.remove(&id) else { return };
+                match wire::decode(whole, crate::MAX_INFLATED as u64) {
+                    Ok(msg) => {
+                        self.take_message(msg, early, true);
+                        let _ = self.events.send(GuestEvent::Message(json!({"op": wire::DONE})));
+                    }
+                    Err(e) => self.fail(&format!("the connection to the host closed: {e}")),
+                }
+            }
+            _ => match wire::decode(plain, crate::MAX_INFLATED as u64) {
+                Ok(msg) => self.take_message(msg, early, false),
+                Err(e) => self.fail(&format!("the connection to the host closed: {e}")),
+            },
+        }
+    }
+
+    fn take_message(&mut self, msg: Value, early: &std::sync::Mutex<std::collections::VecDeque<GuestEvent>>, behind: bool) {
+        match msg["op"].as_str() {
+            Some("ping") => {}
+            Some("ended") => self.ended(msg["why"].as_str().unwrap_or("the host ended the session")),
+            Some("you") if self.welcome.is_none() && self.you.is_null() => self.you = msg["you"].clone(),
+            Some("welcome") if self.welcome.is_none() => {
+                let mut msg = msg;
+                if let Some(o) = msg.as_object_mut() {
+                    o.entry("you").or_insert_with(|| std::mem::take(&mut self.you));
+                }
+                self.welcome = Some(Ok(msg));
+                self.welcome_coming = false;
+            }
+            _ if self.welcome.is_none() && !behind => {
+                // Before the welcome, and not after it in the background: it is in the welcome.
+                if self.welcome_coming {
+                    early.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(GuestEvent::Message(msg));
+                }
+            }
+            _ => {
+                let _ = self.events.send(GuestEvent::Message(msg));
+            }
+        }
+    }
 }

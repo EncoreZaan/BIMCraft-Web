@@ -70481,3 +70481,55 @@ msgstr ""
 #: crates/ui-egui/src/schedgrid.rs:988
 #~ msgid "Which elements the schedule lists"
 #~ msgstr ""
+
+#: crates/ui-egui/src/cowork.rs
+msgid "Share this link: whoever has it can join the session and edit with you."
+msgstr "Partage ce lien : qui l'a peut rejoindre la session et modifier avec toi."
+
+#: crates/ui-egui/src/cowork.rs
+msgid "You get a link to share: whoever has it joins this project live, from a browser, with nothing to install."
+msgstr "Tu obtiens un lien à partager : qui l'a rejoint ce projet en direct, depuis un navigateur, sans rien installer."
+
+#: crates/ui-egui/src/cowork.rs
+msgid "Relay:"
+msgstr "Relais :"
+
+#: crates/ui-egui/src/cowork.rs
+msgid "The relay only carries the sealed session: it never sees the code or the project. There is no public relay yet."
+msgstr "Le relais ne transporte que la session chiffrée : il ne voit ni le code ni le projet. Il n'y a pas encore de relais public."
+
+#: crates/ui-egui/src/cowork.rs
+msgid "Session link:"
+msgstr "Lien de session :"
+
+#: crates/ui-egui/src/cowork.rs
+msgid "the link the host shared"
+msgstr "le lien partagé par l'hôte"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "That is no session link: it carries a room and a code"
+msgstr "Ce n'est pas un lien de session : il contient une salle et un code"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "Couldn't reach the relay at {}"
+msgstr "Relais injoignable à {}"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "the relay connection closed"
+msgstr "la connexion au relais s'est fermée"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "the relay connection failed"
+msgstr "la connexion au relais a échoué"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "Co-Work session started: share the link, whoever has it can join"
+msgstr "Session Co-Work démarrée : partage le lien, qui l'a peut rejoindre"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "Joining the Co-Work session…"
+msgstr "Connexion à la session Co-Work…"
+
+#: crates/ui-egui/src/cowork/web.rs
+msgid "The relay connection closed ({}): the Co-Work session is over"
+msgstr "Connexion au relais fermée ({}) : la session Co-Work est terminée"

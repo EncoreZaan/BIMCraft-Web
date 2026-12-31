@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration};
+use std::time::Duration;
 use web_time::Instant;
 
 use serde_json::{Value, json};
@@ -71,8 +71,50 @@ struct Peer {
     tx: SyncSender<Out>,
     /// The others' presence waiting for its writer, the latest of each.
     latest: Arc<Latest>,
-    stream: TcpStream,
+    /// The connection, on the desktop; a guest through the relay has none (its bytes go through [`WebConn`]).
+    stream: Option<TcpStream>,
     writer: Option<JoinHandle<()>>,
+    /// What waits to go to a relay guest, drained by the window's pump instead of a writer thread.
+    rx: Option<Receiver<Out>>,
+    /// The relay's number for this guest, when it came through one.
+    web_id: Option<u32>,
+}
+
+/// What the window must send to the relay for a web guest, in order.
+#[derive(Debug)]
+pub enum WebOut {
+    /// Sealed bytes for the guest the relay numbers this.
+    Data(u32, Vec<u8>),
+    /// The relay should hang up on this guest (it was kicked, dismissed, or the session ended).
+    Close(u32),
+}
+
+/// One guest connection through the relay, as a state machine the window pumps: the same handshake, hello
+/// and frames as a TCP guest's, fed bytes instead of reading a socket. The relay only carries the sealed
+/// stream; it never sees the code or the model.
+struct WebConn {
+    buf: Vec<u8>,
+    stage: WebStage,
+    send: Option<crate::noise::Cipher>,
+    recv: Option<crate::noise::Cipher>,
+    /// The person number once in.
+    person: Option<u32>,
+    out: Vec<u8>,
+    next_bg: u32,
+    since: Instant,
+    last_heard: Instant,
+    last_sent: Instant,
+    rate_since: Instant,
+    rate: u32,
+    closing: bool,
+}
+
+#[derive(PartialEq)]
+enum WebStage {
+    Handshake,
+    Hello,
+    In,
+    Done,
 }
 
 /// What the host's threads share.
@@ -94,6 +136,10 @@ struct Shared {
     knocks: AtomicBool,
     knocking: Mutex<HashSet<IpAddr>>,
     answers: Mutex<HashMap<u32, Sender<bool>>>,
+    /// Guests through the relay, by the relay's number for each.
+    web: Mutex<HashMap<u32, WebConn>>,
+    /// What a closed web host still had to say, for the window to send before it hangs up.
+    web_final: Mutex<Vec<WebOut>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -143,6 +189,16 @@ impl Shared {
             peers.remove(at)
         };
         let _ = peer.tx.try_send(Out::End);
+        // A relay guest has no writer thread: what was queued for it is sealed now, and the relay is told
+        // to hang up once those bytes are out (`drain_web`).
+        if let (Some(web_id), Some(rx)) = (peer.web_id, &peer.rx) {
+            let mut web = lock(&self.web);
+            if let Some(conn) = web.get_mut(&web_id) {
+                seal_queued(conn, rx, &peer.latest);
+                conn.closing = true;
+                conn.person = None;
+            }
+        }
         self.event(HostEvent::Left { peer: id, why: why.to_string() });
         Some(peer)
     }
@@ -152,7 +208,9 @@ impl Shared {
         match peer.tx.try_send(out) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
-                let _ = peer.stream.shutdown(Shutdown::Both);
+                if let Some(stream) = &peer.stream {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
                 false
             }
             Err(TrySendError::Disconnected(_)) => false,
@@ -167,6 +225,8 @@ pub struct Host {
     local: SocketAddr,
     discovery: Option<u16>,
     closed: bool,
+    /// Guests come through the relay instead of a listening port (a browser cannot listen).
+    web: bool,
 }
 
 impl Host {
@@ -197,6 +257,8 @@ impl Host {
             knocks: AtomicBool::new(true),
             knocking: Mutex::new(HashSet::new()),
             answers: Mutex::new(HashMap::new()),
+            web: Mutex::new(HashMap::new()),
+            web_final: Mutex::new(Vec::new()),
         });
         let discovery = config.discovery.and_then(|port| {
             let socket = UdpSocket::bind((at.ip(), port)).ok()?;
@@ -211,7 +273,7 @@ impl Host {
         });
         let held = Arc::clone(&shared);
         std::thread::Builder::new().name("cowork-accept".into()).spawn(move || accept(&listener, &held))?;
-        Ok(Host { shared, events, local, discovery, closed: false })
+        Ok(Host { shared, events, local, discovery, closed: false, web: false })
     }
 
     pub fn code(&self) -> &Code {
@@ -325,9 +387,23 @@ impl Host {
         }
         // What was said goes out before the window does: each writer is held to its write timeout.
         for mut p in peers {
+            if let (Some(web_id), Some(rx)) = (p.web_id, &p.rx) {
+                let mut web = lock(&self.shared.web);
+                if let Some(conn) = web.get_mut(&web_id) {
+                    seal_queued(conn, rx, &p.latest);
+                    conn.closing = true;
+                    conn.person = None;
+                }
+            }
             if let Some(w) = p.writer.take() {
                 let _ = w.join();
             }
+        }
+        if self.web {
+            // The window sends these, then hangs up its relay connection.
+            let outs = self.drain_web();
+            *lock(&self.shared.web_final) = outs;
+            return;
         }
         // The listening thread sees the stop when its next connection comes: this one.
         let _ = TcpStream::connect_timeout(&self.local, Duration::from_millis(500));
@@ -466,7 +542,16 @@ fn serve(mut s: TcpStream, shared: &Shared, joined: &mut Option<u32>) -> io::Res
     let held = Arc::clone(&latest);
     let writer =
         std::thread::Builder::new().name("cowork-writer".into()).spawn(move || wire::writer(w, t.send, rx, &held, ping, frame, true))?;
-    peers.push(Peer { person: person.clone(), ip, tx: tx.clone(), latest, stream: s.try_clone()?, writer: Some(writer) });
+    peers.push(Peer {
+        person: person.clone(),
+        ip,
+        tx: tx.clone(),
+        latest,
+        stream: Some(s.try_clone()?),
+        writer: Some(writer),
+        rx: None,
+        web_id: None,
+    });
     drop(peers);
     let id = person.id;
     *joined = Some(id);
@@ -567,4 +652,346 @@ fn listen(s: &mut TcpStream, recv: &mut noise::Cipher, shared: &Shared, id: u32,
             _ => shared.event(HostEvent::Message { peer: id, msg }),
         }
     }
+}
+
+/// What was queued for a relay guest, sealed into its outgoing bytes: the writer thread's work, done by
+/// the window's pump. Presence goes as the latest of each sender, as on TCP.
+fn seal_queued(conn: &mut WebConn, rx: &Receiver<Out>, latest: &Latest) {
+    let Some(send) = &mut conn.send else { return };
+    loop {
+        let bytes = match rx.try_recv() {
+            Ok(Out::Frame(bytes)) => bytes,
+            Ok(Out::Latest(from)) => match latest.take(from) {
+                Some(bytes) => bytes,
+                None => continue,
+            },
+            Ok(Out::End) | Err(_) => break,
+        };
+        match wire::seal_packed(send, &bytes, true, &mut conn.next_bg) {
+            Ok(sealed) => conn.out.extend(sealed),
+            Err(_) => break,
+        }
+    }
+    if !conn.out.is_empty() {
+        conn.last_sent = Instant::now();
+    }
+}
+
+impl Host {
+    /// A host whose guests come through the relay (a browser tab, or a desktop window sharing a link):
+    /// no listening port, no discovery, no knocks (the link carries the code). `config.addr` and
+    /// `config.discovery` are ignored. The window feeds each guest's sealed bytes with [`Host::feed_web`]
+    /// and sends what [`Host::drain_web`] gives it, once a pass.
+    pub fn start_web(config: HostConfig) -> io::Result<Host> {
+        let code = Code::new().map_err(io::Error::other)?;
+        let (tx, events) = channel();
+        let shared = Arc::new(Shared {
+            code,
+            version: config.version.clone(),
+            timing: config.timing,
+            wake: config.wake,
+            events: tx,
+            stop: AtomicBool::new(false),
+            peers: Mutex::new(Vec::new()),
+            next: AtomicU32::new(1),
+            pending: AtomicUsize::new(0),
+            failures: Mutex::new(HashMap::new()),
+            banned: Mutex::new(HashSet::new()),
+            knocks: AtomicBool::new(false),
+            knocking: Mutex::new(HashSet::new()),
+            answers: Mutex::new(HashMap::new()),
+            web: Mutex::new(HashMap::new()),
+            web_final: Mutex::new(Vec::new()),
+        });
+        Ok(Host { shared, events, local: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), discovery: None, closed: false, web: true })
+    }
+
+    /// Whether guests come through the relay.
+    pub fn is_web(&self) -> bool {
+        self.web
+    }
+
+    /// Sealed bytes from the guest the relay numbers `web_id` (a new number is a new guest). The same
+    /// handshake, hello and frames as a TCP guest's; a wrong code is hung up on before a byte is read.
+    pub fn feed_web(&self, web_id: u32, bytes: &[u8]) {
+        let mut conn = lock(&self.shared.web).remove(&web_id).unwrap_or_else(|| WebConn {
+            buf: Vec::new(),
+            stage: WebStage::Handshake,
+            send: None,
+            recv: None,
+            person: None,
+            out: Vec::new(),
+            next_bg: 0,
+            since: Instant::now(),
+            last_heard: Instant::now(),
+            last_sent: Instant::now(),
+            rate_since: Instant::now(),
+            rate: 0,
+            closing: false,
+        });
+        if conn.stage != WebStage::Done {
+            conn.buf.extend_from_slice(bytes);
+            conn.last_heard = Instant::now();
+            self.process_web(web_id, &mut conn);
+        }
+        lock(&self.shared.web).insert(web_id, conn);
+        (self.shared.wake)();
+    }
+
+    /// The relay says this guest's line is gone.
+    pub fn guest_gone_web(&self, web_id: u32) {
+        let conn = lock(&self.shared.web).remove(&web_id);
+        if let Some(person) = conn.and_then(|c| c.person) {
+            self.shared.remove(person, "the connection closed");
+        }
+        (self.shared.wake)();
+    }
+
+    /// What to send the relay now, in order: each guest's sealed bytes, a ping where a line has been
+    /// quiet, and hang-ups. Also ends guests that fell silent or never finished joining.
+    pub fn drain_web(&self) -> Vec<WebOut> {
+        // Queued messages first, sealed per guest.
+        {
+            let peers = lock(&self.shared.peers);
+            let mut web = lock(&self.shared.web);
+            for p in peers.iter() {
+                if let (Some(web_id), Some(rx)) = (p.web_id, &p.rx) {
+                    if let Some(conn) = web.get_mut(&web_id) {
+                        seal_queued(conn, rx, &p.latest);
+                    }
+                }
+            }
+        }
+        let timing = self.shared.timing;
+        let mut outs = Vec::new();
+        let mut silent = Vec::new();
+        {
+            let mut web = lock(&self.shared.web);
+            let mut done = Vec::new();
+            for (web_id, conn) in web.iter_mut() {
+                let joining = conn.stage != WebStage::In;
+                if !conn.closing
+                    && ((joining && conn.since.elapsed() > timing.handshake) || (!joining && conn.last_heard.elapsed() > timing.silence))
+                {
+                    conn.closing = true;
+                    if let Some(person) = conn.person {
+                        silent.push(person);
+                    }
+                }
+                if conn.stage == WebStage::In && !conn.closing && conn.out.is_empty() && conn.last_sent.elapsed() > timing.ping {
+                    if let Some(send) = &mut conn.send {
+                        if let Ok(ping) = wire::seal_packed(send, br#"{"op":"ping"}"#, false, &mut conn.next_bg) {
+                            conn.out.extend(ping);
+                            conn.last_sent = Instant::now();
+                        }
+                    }
+                }
+                if !conn.out.is_empty() {
+                    outs.push(WebOut::Data(*web_id, std::mem::take(&mut conn.out)));
+                }
+                if conn.closing {
+                    outs.push(WebOut::Close(*web_id));
+                    done.push(*web_id);
+                }
+            }
+            for web_id in done {
+                web.remove(&web_id);
+            }
+        }
+        for person in silent {
+            self.shared.remove(person, "sent nothing for a while: the line may have broken");
+        }
+        outs
+    }
+
+    /// What a closed web host still had to say, once.
+    pub fn web_final(&self) -> Vec<WebOut> {
+        std::mem::take(&mut *lock(&self.shared.web_final))
+    }
+
+    /// Ends a relay session, returning what to send the relay before hanging up.
+    pub fn end_web(mut self, why: &str) -> Vec<WebOut> {
+        self.shut(why);
+        self.web_final()
+    }
+
+    /// One relay guest's bytes taken in as far as they go: handshake, hello, then frames.
+    fn process_web(&self, web_id: u32, conn: &mut WebConn) {
+        let shared = &self.shared;
+        loop {
+            match conn.stage {
+                WebStage::Handshake => {
+                    if conn.buf.len() < 2 {
+                        return;
+                    }
+                    let len = usize::from(u16::from_be_bytes([conn.buf[0], conn.buf[1]]));
+                    if len > 1024 {
+                        conn.stage = WebStage::Done;
+                        conn.closing = true;
+                        return;
+                    }
+                    if conn.buf.len() < 2 + len {
+                        return;
+                    }
+                    let msg1: Vec<u8> = conn.buf.drain(..2 + len).skip(2).collect();
+                    // The code only: no knocks through the relay, the link already carries the code.
+                    match noise::respond(&shared.code.psk(), PROLOGUE, &msg1, b"", &crate::rand::SysRand) {
+                        Ok((_, msg2, t)) => {
+                            match wire::raw_bytes(&msg2) {
+                                Ok(bytes) => conn.out.extend(bytes),
+                                Err(_) => {
+                                    conn.stage = WebStage::Done;
+                                    conn.closing = true;
+                                    return;
+                                }
+                            }
+                            conn.send = Some(t.send);
+                            conn.recv = Some(t.recv);
+                            conn.stage = WebStage::Hello;
+                        }
+                        Err(_) => {
+                            conn.stage = WebStage::Done;
+                            conn.closing = true;
+                            return;
+                        }
+                    }
+                }
+                WebStage::Hello => {
+                    let Some(hello) = take_frame(conn) else { return };
+                    let hello = match hello {
+                        Ok(h) => h,
+                        Err(_) => {
+                            conn.stage = WebStage::Done;
+                            conn.closing = true;
+                            return;
+                        }
+                    };
+                    let version = hello["version"].as_str().unwrap_or("none");
+                    let refused = if hello["op"] != "hello" {
+                        Some("a guest says hello first".to_string())
+                    } else if version != shared.version {
+                        Some(format!(
+                            "the host runs BIMCraft {} and you run {}: a session needs the same version on both",
+                            shared.version,
+                            version.chars().take(32).collect::<String>()
+                        ))
+                    } else if shared.stop.load(Ordering::SeqCst) {
+                        Some(CLOSED.to_string())
+                    } else {
+                        None
+                    };
+                    let name = clean(hello["name"].as_str(), MAX_NAME, "Guest");
+                    let mut peers = lock(&shared.peers);
+                    if let Some(why) = refused
+                        .or_else(|| (peers.len() >= MAX_GUESTS).then(|| format!("the session is full: it takes {MAX_GUESTS} guests")))
+                    {
+                        drop(peers);
+                        if let Some(send) = &mut conn.send {
+                            let msg = json!({"op": "ended", "why": why});
+                            if let Ok(sealed) = wire::seal_packed(send, msg.to_string().as_bytes(), false, &mut conn.next_bg) {
+                                conn.out.extend(sealed);
+                            }
+                        }
+                        conn.stage = WebStage::Done;
+                        conn.closing = true;
+                        return;
+                    }
+                    let colour = (1..).find(|c| peers.iter().all(|p| p.person.colour != *c)).unwrap_or(0);
+                    let person = Person { id: shared.next.fetch_add(1, Ordering::SeqCst), name: name.clone(), colour };
+                    let (tx, rx) = sync_channel(QUEUE);
+                    peers.push(Peer {
+                        person: person.clone(),
+                        // Through the relay there is no address to ban or hand over to: loopback stands for "the relay".
+                        ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                        tx,
+                        latest: Arc::new(Latest::default()),
+                        stream: None,
+                        writer: None,
+                        rx: Some(rx),
+                        web_id: Some(web_id),
+                    });
+                    drop(peers);
+                    conn.person = Some(person.id);
+                    conn.stage = WebStage::In;
+                    shared.event(HostEvent::Joined { peer: person.id, name, colour, hello });
+                }
+                WebStage::In => {
+                    let Some(msg) = take_frame(conn) else { return };
+                    let msg = match msg {
+                        Ok(m) => m,
+                        Err(e) => {
+                            if let Some(person) = conn.person.take() {
+                                conn.stage = WebStage::Done;
+                                conn.closing = true;
+                                shared.remove(person, &format!("the connection broke: {e}"));
+                            }
+                            return;
+                        }
+                    };
+                    if conn.rate_since.elapsed() >= Duration::from_secs(1) {
+                        conn.rate_since = Instant::now();
+                        conn.rate = 0;
+                    }
+                    conn.rate += 1;
+                    let Some(id) = conn.person else { return };
+                    if conn.rate > MAX_RATE {
+                        if let Some(send) = &mut conn.send {
+                            let m = json!({"op": "ended", "why": "you sent too many messages"});
+                            if let Ok(sealed) = wire::seal_packed(send, m.to_string().as_bytes(), false, &mut conn.next_bg) {
+                                conn.out.extend(sealed);
+                            }
+                        }
+                        conn.person = None;
+                        conn.stage = WebStage::Done;
+                        conn.closing = true;
+                        shared.remove(id, "sent too many messages");
+                        return;
+                    }
+                    match msg["op"].as_str() {
+                        Some("ping") => {}
+                        Some("bye") => {
+                            conn.person = None;
+                            conn.stage = WebStage::Done;
+                            conn.closing = true;
+                            shared.remove(id, "left");
+                            return;
+                        }
+                        Some("presence") => {
+                            let mut relayed = msg.clone();
+                            relayed["from"] = json!(id);
+                            let bytes = wire::packed(&relayed);
+                            for p in lock(&shared.peers).iter().filter(|p| p.person.id != id) {
+                                p.latest.put(id, Arc::clone(&bytes), &p.tx);
+                            }
+                            shared.event(HostEvent::Message { peer: id, msg });
+                        }
+                        _ => shared.event(HostEvent::Message { peer: id, msg }),
+                    }
+                }
+                WebStage::Done => return,
+            }
+        }
+    }
+}
+
+/// The next whole frame from a relay guest's buffer, opened and read as a message; none while it is
+/// still coming. A guest's frames are never in parts (what it sends is held well under one).
+fn take_frame(conn: &mut WebConn) -> Option<io::Result<Value>> {
+    if conn.buf.len() < 4 {
+        return None;
+    }
+    let len = u32::from_be_bytes([conn.buf[0], conn.buf[1], conn.buf[2], conn.buf[3]]) as usize;
+    if len > crate::MAX_FRAME + 16 {
+        return Some(Err(io::Error::new(io::ErrorKind::InvalidData, "a message longer than any may be")));
+    }
+    if conn.buf.len() < 4 + len {
+        return None;
+    }
+    let sealed: Vec<u8> = conn.buf.drain(..4 + len).skip(4).collect();
+    let recv = conn.recv.as_mut()?;
+    Some(
+        recv.open(&sealed)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+            .and_then(|plain| wire::decode(plain, crate::MAX_INFLATED as u64)),
+    )
 }

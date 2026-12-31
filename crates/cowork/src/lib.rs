@@ -35,7 +35,7 @@ mod tests;
 pub use code::Code;
 pub use discovery::{Found, discover};
 pub use guest::{Guest, GuestEvent};
-pub use host::{Host, HostConfig, HostEvent, Mailer, Person};
+pub use host::{Host, HostConfig, HostEvent, Mailer, Person, WebOut};
 pub use knock::{KNOCK_WAIT, knock};
 
 use std::time::Duration;
@@ -93,3 +93,19 @@ impl Default for Timing {
 
 /// What the threads call when something has come in for the window: its `request_repaint`, so a minimised window answers too.
 pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+/// A relay room's name: 128 random bits as 26 Crockford base-32 letters, distinct from the join code
+/// (the room only finds the host through the relay; the code is still the key). Whoever has the link
+/// with both in it can join the session: that is what sharing it means.
+pub fn new_room_id() -> Result<String, String> {
+    const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let mut bytes = [0u8; 16];
+    rand::SysRand.fill(&mut bytes).map_err(|_| "the system gave no random numbers for a room".to_string())?;
+    let n = u128::from_be_bytes(bytes);
+    Ok((0..26).map(|i| char::from(LETTERS[((n >> (5 * (25 - i))) & 31) as usize])).collect())
+}
+
+/// Whether `room` is a room name a relay should take.
+pub fn room_id_ok(room: &str) -> bool {
+    (16..=64).contains(&room.len()) && room.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}

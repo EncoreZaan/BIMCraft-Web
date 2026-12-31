@@ -166,23 +166,44 @@ impl State {
 }
 
 // ring generates an ephemeral key only from its own sealed `SecureRandom`, which wasm32-unknown-unknown
-// does not have; and a browser has no socket for Co-Work anyway, so the handshake stops here there.
+// does not have: in a browser the same X25519 is done by x25519-dalek on bytes from Web Crypto (`rand.rs`),
+// so the handshake on the wire is byte for byte the desktop's.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct Eph(agreement::EphemeralPrivateKey);
 #[cfg(target_arch = "wasm32")]
-fn ephemeral(_rng: &SysRand) -> Result<(agreement::EphemeralPrivateKey, Vec<u8>), String> {
-    Err("Co-Work does not run in a browser".to_string())
-}
+pub(crate) struct Eph(x25519_dalek::StaticSecret);
 
 #[cfg(not(target_arch = "wasm32"))]
-fn ephemeral(_rng: &SysRand) -> Result<(agreement::EphemeralPrivateKey, Vec<u8>), String> {
+fn ephemeral(_rng: &SysRand) -> Result<(Eph, Vec<u8>), String> {
     let e = agreement::EphemeralPrivateKey::generate(&agreement::X25519, &ring::rand::SystemRandom::new())
         .map_err(|_| "no random numbers for a key".to_string())?;
     let public = e.compute_public_key().map_err(|_| "a key had no public half".to_string())?;
-    Ok((e, public.as_ref().to_vec()))
+    Ok((Eph(e), public.as_ref().to_vec()))
 }
 
-fn dh(e: agreement::EphemeralPrivateKey, theirs: &[u8]) -> Result<Vec<u8>, String> {
-    agreement::agree_ephemeral(e, &agreement::UnparsedPublicKey::new(&agreement::X25519, theirs), <[u8]>::to_vec)
+#[cfg(target_arch = "wasm32")]
+fn ephemeral(rng: &SysRand) -> Result<(Eph, Vec<u8>), String> {
+    let mut bytes = [0u8; 32];
+    rng.fill(&mut bytes).map_err(|_| "no random numbers for a key".to_string())?;
+    let e = x25519_dalek::StaticSecret::from(bytes);
+    let public = x25519_dalek::PublicKey::from(&e);
+    Ok((Eph(e), public.as_bytes().to_vec()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn dh(e: Eph, theirs: &[u8]) -> Result<Vec<u8>, String> {
+    agreement::agree_ephemeral(e.0, &agreement::UnparsedPublicKey::new(&agreement::X25519, theirs), <[u8]>::to_vec)
         .map_err(|_| "the other side's key is no key".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dh(e: Eph, theirs: &[u8]) -> Result<Vec<u8>, String> {
+    let theirs: [u8; 32] = theirs.try_into().map_err(|_| "the other side's key is no key".to_string())?;
+    let shared = e.0.diffie_hellman(&x25519_dalek::PublicKey::from(theirs));
+    if shared.as_bytes().iter().all(|b| *b == 0) {
+        return Err("the other side's key is no key".into());
+    }
+    Ok(shared.as_bytes().to_vec())
 }
 
 /// A message's key, and what follows it: at least a sealed payload's tag.
@@ -196,7 +217,7 @@ fn key_of(msg: &[u8]) -> Result<(&[u8], &[u8]), String> {
 /// The guest's side, between its message and the host's answer.
 pub(crate) struct Initiator {
     state: State,
-    e: agreement::EphemeralPrivateKey,
+    e: Eph,
 }
 
 /// The guest's first message (`-> psk, e`), with `payload` sealed in it.

@@ -67,7 +67,8 @@ Ce qui ne marche pas encore dans le navigateur :
   nuages de points, tables…) : encore basés sur des chemins côté cœur, non
   branchés en octets, non promis.
 - **Desktop seulement** : PyAddins, CLI/MCP, mise à jour automatique,
-  Co-Work, plugins, assistant réseau.
+  plugins, assistant réseau. Co-Work passe par le relais aveugle
+  (branche `cowork-web`, voir ci-dessous), pas encore sur le lien public.
 - **Gros modèles / IFC** face aux limites mémoire de Safari : un avertissement
   s'affiche au-delà de 64 Mio, sans bloquer ; la limite réelle sur iPad reste
   à mesurer. Le projet gardé dans le navigateur peut être purgé par iPadOS :
@@ -75,6 +76,35 @@ Ce qui ne marche pas encore dans le navigateur :
 - **Tactile / Pencil** : egui gère le tactile de base, l'UX Pencil
   (pression, gestes) reste un chantier ; l'aperçu du dialogue d'export ne
   démarre pas dans le navigateur (l'export, lui, fonctionne).
+
+## Co-Work dans le navigateur (branche `cowork-web`)
+
+Idée de Gabriel Sévigny (issue IPedrax/BIMCraft#1388) : héberger depuis le
+navigateur, partager un lien, un collègue rejoint le même modèle en temps
+réel sans rien installer. Le protocole Co-Work existant (Noise NNpsk0 sous
+le code de session, deltas, présence, leases) est réutilisé tel quel ; seul
+le transport change. Un navigateur ne peut ni écouter ni ouvrir de TCP :
+hôte et invités se connectent en sortant, en WebSocket, à un **relais
+aveugle** (`relay/`) qui multiplexe les octets chiffrés par salle et par
+invité. Le relais ne voit jamais le modèle en clair, ni le code, ni les
+clés éphémères. La salle est adressée par un identifiant imprévisible
+distinct du code ; le lien partageable contient les deux
+(`?session=<salle>.<code>`, `?relay=wss://…` pour l'adresse du relais),
+donc **qui a le lien peut rejoindre la session et modifier le modèle** :
+à ne partager qu'avec les personnes voulues.
+
+État : transport hôte/invité coopératif dans `crates/cowork` (machines à
+états pompées par frame, aucun thread, aucun socket), UI française dans le
+dialogue Co-Work, relais Rust auto-hébergeable et variante Cloudflare
+Workers/Durable Objects prête à déployer (`relay/cloudflare/`), **aucun
+relais public déployé pour l'instant** et rien sur le lien public : le
+choix d'hébergement reste à faire. Limites connues de cette passe : pas
+de knock sans code via le relais, pas de reconnexion automatique de
+l'invité web, pas de handover, undo/redo/script invité refusés dans le
+navigateur (ils attendent la réponse de l'hôte), kick sans bannissement
+d'adresse (le relais masque les IP), et le bureau ne rejoint pas encore
+le relais (il faudrait un mode client WebSocket sortant additif côté
+desktop ; le protocole sur le fil est déjà le même).
 
 ## Compiler
 

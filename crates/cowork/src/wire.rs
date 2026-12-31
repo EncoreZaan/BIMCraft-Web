@@ -35,13 +35,13 @@ const PARTS: u8 = 2;
 const PART: u8 = 3;
 /// The first byte of a message going in the background (slice 10): its number and its whole length follow, in order with what
 /// is live, and its parts come later, between the live messages ([`BG_PART`]).
-const BG_START: u8 = 4;
+pub(crate) const BG_START: u8 = 4;
 /// The first byte of a part of a message in the background; its number follows, then the part.
 pub(crate) const BG_PART: u8 = 5;
 /// A host's message longer than this goes in the background, as is one longer than a frame.
-const BACKGROUND_OVER: usize = 1 << 20;
+pub(crate) const BACKGROUND_OVER: usize = 1 << 20;
 /// How much of a message in the background goes between two looks at what is live.
-const CHUNK: usize = 256 << 10;
+pub(crate) const CHUNK: usize = 256 << 10;
 /// The most messages in the background a guest gathers at once.
 const MAX_GATHERING: usize = 4;
 /// What a guest's reader says as a message in the background comes: that one began, how far it has got (about every
@@ -257,7 +257,7 @@ fn message_from(r: &mut impl Read, cipher: &mut Cipher, mut plain: Vec<u8>, comi
 }
 
 /// A whole message opened: inflated, no further than `most` bytes, when it came deflated, and read as a message.
-fn decode(mut plain: Vec<u8>, most: u64) -> io::Result<Value> {
+pub(crate) fn decode(mut plain: Vec<u8>, most: u64) -> io::Result<Value> {
     if plain.first() == Some(&DEFLATED) {
         plain = inflate(&plain[1..], usize::try_from(most).unwrap_or(usize::MAX)).map_err(|e| match e.kind() {
             io::ErrorKind::OutOfMemory => too_big(format!("it unpacks to more than the {} of memory this machine has free", bytes(most))),
@@ -428,4 +428,36 @@ pub(crate) fn writer(
         }
     }
     let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// One sealed frame as bytes (length, then sealed), for a transport that carries bytes itself (the relay).
+pub(crate) fn seal_frame(cipher: &mut Cipher, plain: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    write_sealed(&mut out, cipher, plain)?;
+    Ok(out)
+}
+
+/// A packed message sealed as the writer thread seals it, all at once: in the background in parts when
+/// `background` and it is long (a host's), else in frames of at most [`MAX_FRAME`]. `next_id` numbers
+/// background messages. The bytes are the same stream the TCP writer writes; only the interleaving differs.
+pub(crate) fn seal_packed(cipher: &mut Cipher, msg: &[u8], background: bool, next_id: &mut u32) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if background && msg.len() > MAX_FRAME.min(BACKGROUND_OVER) {
+        *next_id = next_id.wrapping_add(1);
+        let id = *next_id;
+        out.extend(seal_frame(cipher, &[&[BG_START][..], &id.to_be_bytes(), &(msg.len() as u64).to_be_bytes()].concat())?);
+        for part in msg.chunks(CHUNK) {
+            out.extend(seal_frame(cipher, &[&[BG_PART][..], &id.to_be_bytes(), part].concat())?);
+        }
+        return Ok(out);
+    }
+    write_packed(&mut out, cipher, msg, MAX_FRAME)?;
+    Ok(out)
+}
+
+/// A handshake message as bytes (2-byte length, then the message).
+pub(crate) fn raw_bytes(msg: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    write_raw(&mut out, msg)?;
+    Ok(out)
 }

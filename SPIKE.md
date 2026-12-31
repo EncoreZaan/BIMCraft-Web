@@ -320,3 +320,34 @@ API-only (pas de push git), la greffe du vrai historique upstream
 synchro est notée ici et dans le message de commit pour la suivante.
 Licences copiées dans `dist/` au build (MIT/Apache, `NOTICE`, OFL des
 polices, `crates/rvt` LICENSE/NOTICE), liens depuis la page de chargement.
+
+
+## Co-Work web via relais aveugle (31 décembre 2026, branche `cowork-web`)
+
+Idée de Gabriel Sévigny (issue IPedrax/BIMCraft#1388), demandée par Téo le
+31 décembre au soir. Vérifié sur `main` `cba486e` : le crate Co-Work
+compilait déjà en wasm, mais `noise.rs` refusait l'éphémère X25519 en
+wasm (ring n'y a pas de SecureRandom) et le transport était TCP + threads.
+Changements, branche `cowork-web` uniquement, `main` et lien public
+intacts :
+
+- X25519 navigateur via x25519-dalek (dépendance wasm seulement, octets
+  Web Crypto) : handshake Noise NNpsk0 inchangé sur le fil.
+- Transport coopératif dans `crates/cowork` : hôte et invité en machines
+  à états pompées par frame egui, réutilisant chiffrement, framing,
+  deltas, présence, leases et logique de session ; edits invité
+  optimistes non bloquants comme sur desktop. Desktop LAN inchangé.
+- Relais WebSocket aveugle dans `relay/` (Rust, salles par identifiant
+  imprévisible distinct du code, 1 hôte + 8 invités, limites taille/
+  débit/durée/IP, aucun stockage, aucun log de contenu) et variante
+  Cloudflare Workers/Durable Objects prête à déployer dans
+  `relay/cloudflare/`. **Rien déployé** : hébergement à choisir
+  (Cloudflare gratuit recommandé, Oracle isolé, VPS dédié).
+- UI française : créer une session (lien + code, copier), rejoindre via
+  `?session=<salle>.<code>` ou saisie du lien, état et erreurs en
+  français, quitter proprement, présence des autres. Qui a le lien peut
+  rejoindre et modifier : dit dans le dialogue et le README.
+- Limites : pas de knock via relais, pas de reconnexion auto invité web,
+  pas de handover, undo/redo/script invité navigateur refusés (attente
+  de réponse impossible), kick sans ban d'IP, bureau pas encore client
+  du relais (mode WebSocket sortant additif à faire côté desktop).

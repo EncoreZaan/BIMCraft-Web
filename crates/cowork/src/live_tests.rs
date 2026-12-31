@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration};
+use std::time::Duration;
 use web_time::Instant;
 
 use bimcraft_core::engine::Session;
@@ -871,4 +871,118 @@ fn a_heavy_change_comes_in_the_background_and_the_deltas_past_it_wait_their_turn
     assert_eq!(sb.model.images.len(), pictures + 1);
     assert!(said.iter().any(|h| matches!(h, Happened::Receiving { .. })), "{said:?}");
     assert!(!said.iter().any(|h| matches!(h, Happened::Over(_))), "{said:?}");
+}
+
+/// Through the relay, with no socket and no thread: the window pumps sealed bytes between the host and
+/// the guest, as a browser tab does. The same session, the same edits, both ways.
+#[test]
+fn a_relay_session_edits_both_ways() {
+    use crate::live::JoiningWeb;
+    let mut host_session = Session::new();
+    host_session.script(bimcraft_core::sample::SAMPLE).unwrap();
+    let config = HostConfig {
+        addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        version: VERSION.into(),
+        name: "Ana".into(),
+        project: "House".into(),
+        discovery: None,
+        timing: quick(),
+        wake: Arc::new(|| {}),
+    };
+    let mut hosting = Hosting::start_web(config, &mut host_session).unwrap();
+    assert!(hosting.is_web());
+    let code = hosting.host().code().clone();
+    let mut joining = JoiningWeb::start(&code, "Bo", Arc::new(|| {})).unwrap();
+    // The relay, in miniature: guest bytes to the host, host bytes to the guest, until the welcome is in.
+    let mut joined = None;
+    for _ in 0..100 {
+        let to_host = joining.drain_web();
+        if !to_host.is_empty() {
+            hosting.feed_web(1, &to_host);
+        }
+        hosting.pump(&mut host_session);
+        for out in hosting.drain_web() {
+            if let crate::WebOut::Data(1, bytes) = out {
+                joining.feed_web(&bytes);
+            }
+        }
+        if let Some(result) = joining.take() {
+            joined = Some(result.unwrap());
+            break;
+        }
+    }
+    let (mut bo, model) = joined.expect("the welcome came through the relay");
+    assert!(bo.is_web());
+    assert_eq!(bo.host(), "Ana");
+    let mut copy = Session::new();
+    copy.adopt(model);
+    copy.read_only = Some("a Co-Work guest's copy");
+    assert_eq!(json_of(&copy.model), json_of(&host_session.model), "the welcome is the host's project");
+
+    // One pass of the relay both ways, as the two windows pump it.
+    let mut shuttle = |hosting: &mut Hosting, host_session: &mut Session, bo: &mut Joined, copy: &mut Session| {
+        let to_host = bo.drain_web();
+        if !to_host.is_empty() {
+            hosting.feed_web(1, &to_host);
+        }
+        hosting.pump(host_session);
+        for out in hosting.drain_web() {
+            if let crate::WebOut::Data(1, bytes) = out {
+                bo.feed_web(&bytes);
+            }
+        }
+        bo.pump(copy)
+    };
+
+    // The guest's edit reaches the host and is answered.
+    let n = walls(&copy.model);
+    bo.exec(&mut copy, "wall", &wall(40000)).unwrap();
+    assert_eq!(walls(&copy.model), n + 1, "the copy shows it at once");
+    for _ in 0..100 {
+        shuttle(&mut hosting, &mut host_session, &mut bo, &mut copy);
+        if bo.settled() {
+            break;
+        }
+    }
+    assert!(bo.settled(), "the host answered the guest's edit");
+    assert_eq!(walls(&host_session.model), n + 1);
+    assert_eq!(json_of(&copy.model), json_of(&host_session.model));
+
+    // The host's own edit reaches the guest.
+    host_session.execute("wall", &wall(55000)).unwrap();
+    for _ in 0..100 {
+        shuttle(&mut hosting, &mut host_session, &mut bo, &mut copy);
+        if walls(&copy.model) == n + 2 {
+            break;
+        }
+    }
+    assert_eq!(walls(&copy.model), n + 2, "the host's edit came through the relay");
+
+    // A wrong code never gets in.
+    let mut eve = JoiningWeb::start(&crate::Code::new().unwrap(), "Eve", Arc::new(|| {})).unwrap();
+    let to_host = eve.drain_web();
+    hosting.feed_web(2, &to_host);
+    hosting.pump(&mut host_session);
+    let mut closed = false;
+    for out in hosting.drain_web() {
+        match out {
+            crate::WebOut::Data(2, bytes) => eve.feed_web(&bytes),
+            crate::WebOut::Close(2) => {
+                closed = true;
+                eve.gone_web("the relay connection closed");
+            }
+            _ => {}
+        }
+    }
+    assert!(closed, "the relay is told to hang up on a wrong code");
+    assert!(eve.take().is_some_and(|r| r.is_err()), "Eve never joined");
+
+    // Ending tells the guest why.
+    let outs = hosting.end_web(&mut host_session, "Ana ended the session");
+    for out in outs {
+        if let crate::WebOut::Data(1, bytes) = out {
+            bo.feed_web(&bytes);
+        }
+    }
+    assert!(bo.pump(&mut copy).contains(&Happened::Over("Ana ended the session".into())));
 }

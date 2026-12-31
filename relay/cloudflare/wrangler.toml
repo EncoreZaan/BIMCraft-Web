@@ -1,0 +1,29 @@
+# BIMCraft Co-Work blind relay — Cloudflare Workers + Durable Objects.
+# No account id, no secret, no route is baked in: `wrangler deploy` uses
+# whichever account you are logged into. See README.md for the full steps.
+
+name = "bimcraft-cowork-relay"
+main = "worker.ts"
+compatibility_date = "2025-01-01"
+
+# Deploy on the free *.workers.dev subdomain. For production, attach a
+# custom domain instead (dashboard: Workers > this worker > Settings >
+# Domains & Routes), e.g. relay.example.com, and set workers_dev = false.
+workers_dev = true
+
+# One Durable Object per room. SQLite-backed classes are the only kind the
+# Workers Free plan can create, and the recommended kind on Paid too.
+# The relay stores nothing except its alarm schedule.
+[[durable_objects.bindings]]
+name = "RELAY_ROOM"
+class_name = "RelayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+# Keep logs minimal: room ids are credentials and must never be logged.
+# (The worker itself logs nothing; this only caps platform log retention
+# features that could capture request URLs.)
+[observability]
+enabled = false

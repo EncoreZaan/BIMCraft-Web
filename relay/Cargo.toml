@@ -1,0 +1,25 @@
+[package]
+name = "cowork-relay"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Blind WebSocket relay for BIMCraft Co-Work sessions"
+
+# Standalone crate: deliberately outside the BIMCraft workspace so it builds
+# and deploys on its own (a tiny VPS binary), without touching the workspace.
+[workspace]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
+tokio-tungstenite = "0.28"
+futures-util = "0.3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+tokio-tungstenite = "0.28"
+futures-util = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

@@ -1961,6 +1961,11 @@ pub struct BimApp {
     cowork_ai: cowork::Ai,
     /// A host with guests in that was asked to close: asking whether to end the session (false), or told to (true).
     cowork_quit: Option<bool>,
+    /// Co-Work through the relay (a browser tab): the connection, and a link the page was opened with.
+    #[cfg(target_arch = "wasm32")]
+    cowork_web: Option<cowork::web::Transport>,
+    #[cfg(target_arch = "wasm32")]
+    cowork_web_pending: Option<(String, String)>,
     /// The user's Python scripts: the folder, the Player's forms, the run going on.
     pub(crate) pyaddins: pyaddins::PyAddins,
     /// The Revit file being read, on a thread of its own.
@@ -3474,6 +3479,10 @@ impl BimApp {
             cowork_seen: cowork::Seen::default(),
             cowork_ai: cowork::Ai::default(),
             cowork_quit: None,
+            #[cfg(target_arch = "wasm32")]
+            cowork_web: None,
+            #[cfg(target_arch = "wasm32")]
+            cowork_web_pending: None,
             pyaddins: pyaddins::PyAddins::default(),
             revit_job: None,
             opening: None,
@@ -7578,7 +7587,8 @@ impl BimApp {
         let mut dropped: Vec<PathBuf> = Vec::new();
         #[cfg(target_arch = "wasm32")]
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
-            let name = file.path().file_name().map_or_else(|| file.path().to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+            let name =
+                file.path().file_name().map_or_else(|| file.path().to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 match file.bytes_async().await {
