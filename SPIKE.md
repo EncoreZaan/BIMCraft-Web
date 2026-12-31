@@ -304,3 +304,19 @@ les octets se lisent en async). Wasm 83 319 801 octets, gzip -9 29 772 932
   start the preview », l'export fonctionne) ; imports secondaires chemin-basés
   non branchés ; Safari iPad réel, Pencil et gros modèles toujours à tester
   sur l'appareil. Rollback : `main` d'avant fusion = `073c464`.
+
+## Synchronisation upstream 1.0.0 (31 décembre 2026)
+
+Base de départ `b367045d` (30 décembre), upstream synchronisé à
+`a8fe4fe8faab19ce33f98b0002a38004ab3d821c` (« Version 1.0.0 » `ffd4173`
+incluse) : 125 commits, 420 fichiers, fusion trois voies sur les arbres
+(base / notre `7149591` / upstream) **sans aucun conflit textuel** ; les
+renommages `.github/workflows/` → `.github/workflows-upstream/` sont
+préservés, seul `web.yml` reste actif. Sauvegarde avant synchro : branche
+`backup/pre-sync-1.0.0-7149591` et tag `backup-pre-sync-1.0.0-7149591`.
+L'historique de `main` n'est pas réécrit : l'accès GitHub d'Ambroise est
+API-only (pas de push git), la greffe du vrai historique upstream
+(1,44 Go) n'est pas transférable par l'API ; la base upstream de chaque
+synchro est notée ici et dans le message de commit pour la suivante.
+Licences copiées dans `dist/` au build (MIT/Apache, `NOTICE`, OFL des
+polices, `crates/rvt` LICENSE/NOTICE), liens depuis la page de chargement.

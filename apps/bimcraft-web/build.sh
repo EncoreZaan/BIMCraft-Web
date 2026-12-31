@@ -36,6 +36,15 @@ cp apps/bimcraft-web/index.html dist/index.html
 cp apps/bimcraft-web/manifest.webmanifest dist/manifest.webmanifest
 cp apps/bimcraft-web/icon-192.png dist/icon-192.png
 cp apps/bimcraft-web/icon-512.png dist/icon-512.png
+# Licences with the distributed app, as upstream's packages do (packaging/env.sh
+# copy_docs): MIT/Apache + NOTICE, the embedded fonts' OFL texts, and the
+# Apache-2.0-only rvt reader's own LICENSE/NOTICE.
+cp LICENSE-MIT LICENSE-APACHE NOTICE dist/
+mkdir -p dist/fonts/ibm-plex-sans dist/fonts/ibm-plex-mono dist/fonts/inter dist/crates/rvt
+cp assets/fonts/ibm-plex-sans/OFL.txt dist/fonts/ibm-plex-sans/
+cp assets/fonts/ibm-plex-mono/OFL.txt dist/fonts/ibm-plex-mono/
+cp assets/fonts/inter/OFL.txt dist/fonts/inter/
+cp crates/rvt/LICENSE crates/rvt/NOTICE dist/crates/rvt/
 # Stamp the service worker with this build's version so each deploy gets a fresh
 # cache and the previous version's cache is dropped on activation.
 VERSION="${GITHUB_SHA:-$(date +%Y%m%d%H%M%S)}"

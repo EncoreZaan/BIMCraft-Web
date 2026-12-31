@@ -21,16 +21,23 @@ versions. Ce n'est **pas** une version officielle d'IPedrax.
 - **Licence** : MIT / Apache-2.0, comme l'original — `LICENSE-MIT` et
   `LICENSE-APACHE` sont inchangés.
 
-## État actuel (30 décembre 2026)
+## État actuel (31 décembre 2026)
 
 Le spike navigateur est complet côté code : moteur + interface egui entière
 compilent en `wasm32-unknown-unknown`, démarrage sans disque sur la maison
 d'exemple embarquée, mono-thread (aucun en-tête COOP/COEP requis). Le journal
 technique complet est dans [SPIKE.md](SPIKE.md).
 
+Synchronisé le 31 décembre 2026 avec l'upstream **1.0.0**
+(`IPedrax/BIMCraft` à `a8fe4fe8`, 125 commits récupérés depuis la base
+`b367045d` du 30 décembre) : compositions de murs par phase, coins de murs
+revus, traductions régénérées, version `1.0.0`. Les fichiers de licence
+(`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, textes OFL des polices) sont
+copiés dans l'app déployée, comme dans les packages desktop d'IPedrax.
+
 Build optimisé taille (30 décembre 2026) : cœur et interface compilés en
-opt-level `s`, symboles retirés, passe `wasm-opt -Os` — wasm de **82,5 Mo**
-(~29 Mo gzip) contre 417,6 Mo (~55 Mo gzip) pour le premier build non
+opt-level `s`, symboles retirés, passe `wasm-opt -Os` — wasm de **83,3 Mo**
+(~30 Mo gzip) contre 417,6 Mo (~55 Mo gzip) pour le premier build non
 optimisé. L'app est une PWA : après le premier chargement, un service worker
 versionné la sert depuis le cache (réouverture instantanée, hors ligne
 possible) et chaque nouvelle version remplace proprement l'ancienne.
