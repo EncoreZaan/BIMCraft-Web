@@ -37,20 +37,27 @@ pub struct Transport {
     pub(crate) link: Option<String>,
     joining: Option<JoiningWeb>,
     host: bool,
+    /// Frames sealed before the relay line opened, sent when it does.
+    pending: Vec<Vec<u8>>,
 }
 
 impl Transport {
-    fn send(&self, bytes: &[u8]) {
-        if !self.open {
-            return;
-        }
-        // The relay takes messages of at most 1 MiB; sealed streams chunk cleanly at any boundary.
-        for chunk in bytes.chunks(256 << 10) {
-            let _ = self.ws.send_with_u8_array(chunk);
+    fn send_frame(&mut self, frame: Vec<u8>) {
+        if self.open {
+            let _ = self.ws.send_with_u8_array(&frame);
+        } else {
+            self.pending.push(frame);
         }
     }
 
-    fn send_host(&self, outs: Vec<WebOut>) {
+    fn send(&mut self, bytes: &[u8]) {
+        // The relay takes messages of at most 1 MiB; sealed streams chunk cleanly at any boundary.
+        for chunk in bytes.chunks(256 << 10) {
+            self.send_frame(chunk.to_vec());
+        }
+    }
+
+    fn send_host(&mut self, outs: Vec<WebOut>) {
         for out in outs {
             match out {
                 WebOut::Data(id, bytes) => {
@@ -59,17 +66,13 @@ impl Transport {
                         frame.push(0x03);
                         frame.extend(id.to_be_bytes());
                         frame.extend(chunk);
-                        if self.open {
-                            let _ = self.ws.send_with_u8_array(&frame);
-                        }
+                        self.send_frame(frame);
                     }
                 }
                 WebOut::Close(id) => {
                     let mut frame = vec![0x04];
                     frame.extend(id.to_be_bytes());
-                    if self.open {
-                        let _ = self.ws.send_with_u8_array(&frame);
-                    }
+                    self.send_frame(frame);
                 }
             }
         }
@@ -170,11 +173,12 @@ impl BimApp {
             .and_then(|w| w.location().href().ok())
             .map(|href| {
                 let base = href.split(['?', '#']).next().unwrap_or_default().to_string();
-                format!("{base}?lang=fr&backend=gl&session={room}.{code}")
+                let relay = relay.trim().replace(':', "%3A").replace('/', "%2F");
+                format!("{base}?lang=fr&backend=gl&relay={relay}&session={room}.{code}")
             })
             .unwrap_or_else(|| format!("session={room}.{code}"));
         self.cowork = Some(Live::Host(hosting));
-        self.cowork_web = Some(Transport { ws, inbox, open: false, link: Some(link), joining: None, host: true });
+        self.cowork_web = Some(Transport { ws, inbox, open: false, link: Some(link), joining: None, host: true, pending: Vec::new() });
         self.status = crate::Status {
             text: t("Co-Work session started: share the link, whoever has it can join").to_string(),
             error: false,
@@ -192,7 +196,7 @@ impl BimApp {
         let wake = ctx.clone();
         let joining = JoiningWeb::start(&code, self.cowork_prefs.name.trim(), Arc::new(move || wake.request_repaint()))?;
         let (ws, inbox) = connect(ctx, &Self::relay_url(relay, "join", &room))?;
-        self.cowork_web = Some(Transport { ws, inbox, open: false, link: None, joining: Some(joining), host: false });
+        self.cowork_web = Some(Transport { ws, inbox, open: false, link: None, joining: Some(joining), host: false, pending: Vec::new() });
         self.status = crate::Status { text: t("Joining the Co-Work session…").to_string(), error: false, folders: Vec::new() };
         Ok(())
     }
@@ -210,7 +214,12 @@ impl BimApp {
         let mut closed: Option<String> = None;
         for event in events {
             match event {
-                WsEvent::Open => transport.open = true,
+                WsEvent::Open => {
+                    transport.open = true;
+                    for frame in std::mem::take(&mut transport.pending) {
+                        let _ = transport.ws.send_with_u8_array(&frame);
+                    }
+                }
                 WsEvent::Closed(why) => closed = Some(why),
                 WsEvent::Binary(bytes) => {
                     if transport.host {
@@ -311,7 +320,7 @@ impl BimApp {
 
     /// Ends or leaves the relay session: the goodbye goes out, then the line hangs up.
     pub(crate) fn cowork_web_end(&mut self) {
-        let Some(transport) = self.cowork_web.take() else { return };
+        let Some(mut transport) = self.cowork_web.take() else { return };
         match self.cowork.take() {
             Some(Live::Host(h)) => {
                 let why = tf("{} ended the session", &[h.name()]);
