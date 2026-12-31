@@ -674,6 +674,8 @@ impl BimApp {
             }
             ctx.request_repaint_after(LOOK_EVERY);
         }
+        #[cfg(target_arch = "wasm32")]
+        let web_link = self.cowork_web_link().map(str::to_string);
         let (mut close, mut start, mut join, mut end, mut ask) = (false, false, false, false, false);
         let (mut kick, mut make_host) = (None, None);
         let mut leave_central = false;
@@ -709,7 +711,7 @@ impl BimApp {
                             }
                         });
                         #[cfg(target_arch = "wasm32")]
-                        if let Some(link) = self.cowork_web_link().map(str::to_string) {
+                        if let Some(link) = &web_link {
                             ui.label(t("Share this link: whoever has it can join the session and edit with you."));
                             ui.horizontal(|ui| {
                                 ui.add_sized([340.0, 22.0], egui::TextEdit::singleline(&mut link.clone()).interactive(false));
