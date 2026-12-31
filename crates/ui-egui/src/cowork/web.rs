@@ -170,7 +170,8 @@ impl BimApp {
             name,
             project: self.session.model.name.clone(),
             discovery: None,
-            timing: Timing::default(),
+            // A browser tab can be throttled or backgrounded: silence is given two minutes.
+            timing: Timing { silence: std::time::Duration::from_secs(120), ..Timing::default() },
             wake: Arc::new(move || wake.request_repaint()),
         };
         let mut hosting = Hosting::start_web(config, &mut self.session).map_err(|e| e.to_string())?;

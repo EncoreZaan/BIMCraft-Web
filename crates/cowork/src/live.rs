@@ -1072,7 +1072,8 @@ impl JoiningWeb {
     pub fn start(code: &Code, name: &str, wake: Wake) -> Result<JoiningWeb, String> {
         let token = token();
         let hello = json!({"op": "hello", "version": VERSION, "name": name, "token": token});
-        let timing = Timing::default();
+        // A browser tab can be throttled or backgrounded: silence is given two minutes, not fifteen seconds.
+        let timing = Timing { silence: std::time::Duration::from_secs(120), ..Timing::default() };
         let guest = Guest::join_web(code, hello, timing)?;
         Ok(JoiningWeb { guest: Some(guest), token, name: name.into(), code: code.clone(), timing, wake })
     }
