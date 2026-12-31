@@ -65,6 +65,8 @@ struct WebGuest {
     timing: Timing,
     events: Sender<GuestEvent>,
     welcome_coming: bool,
+    /// The welcome is in (and may already have been taken by the window).
+    welcomed: bool,
     since: web_time::Instant,
     last_heard: web_time::Instant,
     last_sent: web_time::Instant,
@@ -287,6 +289,7 @@ impl Guest {
                 timing,
                 events: etx,
                 welcome_coming: false,
+                welcomed: false,
                 since: now,
                 last_heard: now,
                 last_sent: now,
@@ -400,7 +403,7 @@ impl Guest {
                 }
             }
             let now = web_time::Instant::now();
-            if web.welcome.is_none() && !web.welcome_coming && web.since.elapsed() > WELCOME {
+            if !web.welcomed && web.welcome.is_none() && !web.welcome_coming && web.since.elapsed() > WELCOME {
                 web.welcome = Some(Err("the host's window didn't answer".into()));
                 web.dead = true;
             } else if web.last_heard.elapsed() > web.timing.silence {
@@ -434,7 +437,7 @@ impl WebGuest {
         }
         self.dead = true;
         let why: String = why.chars().filter(|c| !c.is_control()).take(MAX_WHY).collect();
-        if self.welcome.is_none() {
+        if !self.welcomed && self.welcome.is_none() {
             self.welcome = Some(Err(why));
         } else {
             let _ = self.events.send(GuestEvent::Lost(why));
@@ -447,7 +450,7 @@ impl WebGuest {
         }
         self.dead = true;
         let why: String = why.chars().filter(|c| !c.is_control()).take(MAX_WHY).collect();
-        if self.welcome.is_none() {
+        if !self.welcomed && self.welcome.is_none() {
             self.welcome = Some(Err(why));
         } else {
             let _ = self.events.send(GuestEvent::Ended(why));
@@ -513,7 +516,8 @@ impl WebGuest {
             Some("ping") => {}
             Some("ended") => self.ended(msg["why"].as_str().unwrap_or("the host ended the session")),
             Some("you") if self.welcome.is_none() && self.you.is_null() => self.you = msg["you"].clone(),
-            Some("welcome") if self.welcome.is_none() => {
+            Some("welcome") if !self.welcomed => {
+                self.welcomed = true;
                 let mut msg = msg;
                 if let Some(o) = msg.as_object_mut() {
                     o.entry("you").or_insert_with(|| std::mem::take(&mut self.you));

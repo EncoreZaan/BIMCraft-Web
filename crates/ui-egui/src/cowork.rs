@@ -721,16 +721,19 @@ impl BimApp {
                             });
                         }
                         // The address it listens on, or for all of them (0.0.0.0) the one the LAN reaches it by.
-                        let listen = self.cowork_prefs.addr.parse::<IpAddr>().ok().filter(|ip| !ip.is_unspecified());
-                        let at = listen.or_else(lan_address).map_or_else(|| t("this machine").to_string(), |ip| ip.to_string());
-                        ui.label(tf("Address: {}, port {}", &[&at, &h.host().port().to_string()]));
-                        if self.cowork_prefs.visible && h.host().discovery_port().is_none() {
-                            ui.label(RichText::new(t("Not visible on this network: another session on this machine has the port")).color(pal().muted));
+                        // Through the relay there is no address: the link above is the way in.
+                        if !h.is_web() {
+                            let listen = self.cowork_prefs.addr.parse::<IpAddr>().ok().filter(|ip| !ip.is_unspecified());
+                            let at = listen.or_else(lan_address).map_or_else(|| t("this machine").to_string(), |ip| ip.to_string());
+                            ui.label(tf("Address: {}, port {}", &[&at, &h.host().port().to_string()]));
+                            if self.cowork_prefs.visible && h.host().discovery_port().is_none() {
+                                ui.label(RichText::new(t("Not visible on this network: another session on this machine has the port")).color(pal().muted));
+                            }
                         }
                         if ui.checkbox(&mut h.edit, t("Guests may edit")).changed() {
                             self.cowork_prefs.edit = h.edit;
                         }
-                        if ui.checkbox(&mut self.cowork_prefs.knocks, t("Others may ask to join without the code")).changed() {
+                        if !h.is_web() && ui.checkbox(&mut self.cowork_prefs.knocks, t("Others may ask to join without the code")).changed() {
                             h.host().set_knocks(self.cowork_prefs.knocks);
                         }
                         ui.checkbox(&mut self.cowork_prefs.lend_key, t("Guests without an AI key may use mine"))
