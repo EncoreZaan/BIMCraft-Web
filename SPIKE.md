@@ -379,4 +379,5 @@ workers.dev du compte, observabilité désactivée, aucun secret, aucun DNS
 touché). C'est le relais par défaut du dialogue Co-Work ; le code, l'app,
 le lien et les versions restent sur GitHub. Le relais ne voit que des
 octets chiffrés et peut refuser des sessions quand les limites du gratuit
-sont atteintes. Branche `cowork-web` non fusionnée dans `main`.
+sont atteintes. Fusionné dans `main` et redéployé sur le lien public le
+1er janvier 2027 (sauvegarde `backup/pre-cowork-cba486e`).
