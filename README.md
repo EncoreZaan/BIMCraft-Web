@@ -67,8 +67,8 @@ Ce qui ne marche pas encore dans le navigateur :
   nuages de points, tables…) : encore basés sur des chemins côté cœur, non
   branchés en octets, non promis.
 - **Desktop seulement** : PyAddins, CLI/MCP, mise à jour automatique,
-  plugins, assistant réseau. Co-Work passe par le relais aveugle
-  (branche `cowork-web`, voir ci-dessous), pas encore sur le lien public.
+  plugins, assistant réseau. Co-Work, lui, passe par le relais aveugle
+  (voir ci-dessous) et est en ligne sur le lien public.
 - **Gros modèles / IFC** face aux limites mémoire de Safari : un avertissement
   s'affiche au-delà de 64 Mio, sans bloquer ; la limite réelle sur iPad reste
   à mesurer. Le projet gardé dans le navigateur peut être purgé par iPadOS :
@@ -77,7 +77,7 @@ Ce qui ne marche pas encore dans le navigateur :
   (pression, gestes) reste un chantier ; l'aperçu du dialogue d'export ne
   démarre pas dans le navigateur (l'export, lui, fonctionne).
 
-## Co-Work dans le navigateur (branche `cowork-web`)
+## Co-Work dans le navigateur
 
 Idée de Gabriel Sévigny (issue IPedrax/BIMCraft#1388) : héberger depuis le
 navigateur, partager un lien, un collègue rejoint le même modèle en temps
@@ -93,14 +93,13 @@ distinct du code ; le lien partageable contient les deux
 donc **qui a le lien peut rejoindre la session et modifier le modèle** :
 à ne partager qu'avec les personnes voulues.
 
-Prouvé en Chromium headless à deux instances sur relais local (hébergement, jonction par le lien, présence, edits, console sans panic ; build Actions de branche vert). État : transport hôte/invité coopératif dans `crates/cowork` (machines à
+Prouvé en Chromium headless à deux instances, d'abord sur relais local puis via le relais public Cloudflare (hébergement, jonction par le lien, présence, edits, console sans panic ; builds Actions verts). Fusionné dans `main` et déployé sur le lien public le 1er janvier 2027. État : transport hôte/invité coopératif dans `crates/cowork` (machines à
 états pompées par frame, aucun thread, aucun socket), UI française dans le
 dialogue Co-Work, relais Rust auto-hébergeable et variante Cloudflare
 Workers/Durable Objects (`relay/cloudflare/`) **déployée sur le plan
 gratuit Cloudflare** à `wss://bimcraft-cowork-relay.encorezaan.workers.dev` — c'est le relais par défaut du
 dialogue ; il ne voit que des octets chiffrés, ne stocke rien, et peut
-refuser des sessions quand les limites du gratuit sont atteintes. Rien
-n'est encore fusionné sur le lien public. Limites connues de cette passe : pas
+refuser des sessions quand les limites du gratuit sont atteintes. Limites connues de cette passe : pas
 de knock sans code via le relais, pas de reconnexion automatique de
 l'invité web, pas de handover, undo/redo/script invité refusés dans le
 navigateur (ils attendent la réponse de l'hôte), kick sans bannissement
