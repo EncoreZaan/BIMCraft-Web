@@ -369,3 +369,14 @@ build, test unitaire natif de session relais écrit mais non lancé
 (OOM sur la VM 6 Go), Safari iPad réel et Pencil toujours à tester.
 `main` et le lien public intacts ; hébergement du relais à choisir
 avant fusion.
+
+## Co-Work web — relais public déployé (1er janv. 2027)
+
+Relais Cloudflare Workers/Durable Objects déployé sur le plan gratuit :
+`wss://bimcraft-cowork-relay.encorezaan.workers.dev` (worker
+`bimcraft-cowork-relay`, classe `RelayRoom` en SQLite, sous-domaine
+workers.dev du compte, observabilité désactivée, aucun secret, aucun DNS
+touché). C'est le relais par défaut du dialogue Co-Work ; le code, l'app,
+le lien et les versions restent sur GitHub. Le relais ne voit que des
+octets chiffrés et peut refuser des sessions quand les limites du gratuit
+sont atteintes. Branche `cowork-web` non fusionnée dans `main`.

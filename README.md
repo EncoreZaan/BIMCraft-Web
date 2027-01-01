@@ -96,9 +96,11 @@ donc **qui a le lien peut rejoindre la session et modifier le modèle** :
 Prouvé en Chromium headless à deux instances sur relais local (hébergement, jonction par le lien, présence, edits, console sans panic ; build Actions de branche vert). État : transport hôte/invité coopératif dans `crates/cowork` (machines à
 états pompées par frame, aucun thread, aucun socket), UI française dans le
 dialogue Co-Work, relais Rust auto-hébergeable et variante Cloudflare
-Workers/Durable Objects prête à déployer (`relay/cloudflare/`), **aucun
-relais public déployé pour l'instant** et rien sur le lien public : le
-choix d'hébergement reste à faire. Limites connues de cette passe : pas
+Workers/Durable Objects (`relay/cloudflare/`) **déployée sur le plan
+gratuit Cloudflare** à `wss://bimcraft-cowork-relay.encorezaan.workers.dev` — c'est le relais par défaut du
+dialogue ; il ne voit que des octets chiffrés, ne stocke rien, et peut
+refuser des sessions quand les limites du gratuit sont atteintes. Rien
+n'est encore fusionné sur le lien public. Limites connues de cette passe : pas
 de knock sans code via le relais, pas de reconnexion automatique de
 l'invité web, pas de handover, undo/redo/script invité refusés dans le
 navigateur (ils attendent la réponse de l'hôte), kick sans bannissement

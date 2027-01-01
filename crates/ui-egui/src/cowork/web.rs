@@ -373,7 +373,7 @@ pub(crate) fn default_relay() -> String {
                 .find_map(|pair| pair.strip_prefix("relay="))
                 .map(|v| v.replace("%3A", ":").replace("%2F", "/"))
         })
-        .unwrap_or_else(|| "ws://127.0.0.1:8787".to_string())
+        .unwrap_or_else(|| "wss://bimcraft-cowork-relay.encorezaan.workers.dev".to_string())
 }
 
 impl Dialog {

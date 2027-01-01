@@ -95,7 +95,7 @@ pub fn start() {
         session.start_here();
         let mut app = BimApp::new(session);
         if let Some(session) = &session_asked {
-            app.cowork_join_link(session, relay_asked.as_deref().unwrap_or("ws://127.0.0.1:8787"));
+            app.cowork_join_link(session, relay_asked.as_deref().unwrap_or("wss://bimcraft-cowork-relay.encorezaan.workers.dev"));
         }
         app.lang = lang;
         app.own_title_bar = false;

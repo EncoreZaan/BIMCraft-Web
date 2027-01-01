@@ -70495,8 +70495,8 @@ msgid "Relay:"
 msgstr "Relais :"
 
 #: crates/ui-egui/src/cowork.rs
-msgid "The relay only carries the sealed session: it never sees the code or the project. There is no public relay yet."
-msgstr "Le relais ne transporte que la session chiffrée : il ne voit ni le code ni le projet. Il n'y a pas encore de relais public."
+msgid "The default relay is a free public relay: it only carries the sealed session, never sees the code or the project, and can refuse sessions when its free limits are reached. Whoever has the link can join and edit."
+msgstr "Le relais par défaut est un relais public gratuit : il ne transporte que la session chiffrée, ne voit ni le code ni le projet, et peut refuser des sessions quand ses limites gratuites sont atteintes. Qui a le lien peut rejoindre et modifier."
 
 #: crates/ui-egui/src/cowork.rs
 msgid "Session link:"

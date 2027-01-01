@@ -770,7 +770,7 @@ impl BimApp {
                             ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(&mut d.relay));
                         });
                         ui.label(
-                            RichText::new(t("The relay only carries the sealed session: it never sees the code or the project. There is no public relay yet."))
+                            RichText::new(t("The default relay is a free public relay: it only carries the sealed session, never sees the code or the project, and can refuse sessions when its free limits are reached. Whoever has the link can join and edit."))
                                 .color(pal().muted),
                         );
                         start = ui.button(t("Start Co-Work")).clicked();
